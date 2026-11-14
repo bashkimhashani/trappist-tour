@@ -1,0 +1,363 @@
+"""Run repeatable TRAPPIST Tour NSGA-II experiments and build a submission."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import random
+from datetime import datetime
+from numbers import Real
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import run_nsga2 as search
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REFERENCE = (2500.0, 4000.0)
+VECTOR_LENGTH = search.REAL_VARIABLES + search.PLANETS
+
+
+def arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=1, help="number of runs (default: 1)")
+    parser.add_argument("--seed", type=int, default=0, help="first seed (default: 0)")
+    parser.add_argument(
+        "--seeds", type=str, help="comma-separated seeds; overrides --runs and --seed"
+    )
+    parser.add_argument("--population-size", type=int, default=12, help="NSGA-II population size")
+    parser.add_argument("--generations", type=int, default=5, help="offspring generations")
+    parser.add_argument(
+        "--output-name", type=str, help="folder name below results/experiments/"
+    )
+    args = parser.parse_args()
+    if args.runs < 1 or args.population_size < 2 or args.generations < 0:
+        parser.error("--runs must be positive, --population-size >= 2, --generations >= 0")
+    if args.seeds is not None:
+        try:
+            seeds = [int(part.strip()) for part in args.seeds.split(",")]
+        except ValueError:
+            parser.error("--seeds must be comma-separated integers")
+        if not seeds or len(set(seeds)) != len(seeds):
+            parser.error("--seeds must contain distinct integers")
+        args.seed_list = seeds
+    else:
+        args.seed_list = list(range(args.seed, args.seed + args.runs))
+    if args.output_name and (
+        args.output_name in (".", "..")
+        or not all(char.isalnum() or char in "-_" for char in args.output_name)
+    ):
+        parser.error("--output-name may contain only letters, numbers, - and _")
+    return args
+
+
+def checked_vector(
+    vector: Any, lower: Sequence[float], upper: Sequence[float]
+) -> Optional[List[float]]:
+    """Check the original 27-real/7-planet encoding before evaluation or saving."""
+    if not isinstance(vector, (list, tuple)) or len(vector) != VECTOR_LENGTH:
+        return None
+    if not all(isinstance(value, Real) and not isinstance(value, bool) for value in vector):
+        return None
+    values = [float(value) for value in vector]
+    if not all(math.isfinite(value) for value in values):
+        return None
+    if any(
+        not lower[index] <= value <= upper[index]
+        for index, value in enumerate(values[: search.REAL_VARIABLES])
+    ):
+        return None
+    if sorted(values[search.REAL_VARIABLES :]) != list(range(search.PLANETS)):
+        return None
+    return values
+
+
+def checked_fitness(result: Any) -> Optional[Tuple[float, float, float, float]]:
+    if not isinstance(result, (list, tuple)) or len(result) != 4:
+        return None
+    if not all(isinstance(value, Real) and not isinstance(value, bool) for value in result):
+        return None
+    values = tuple(float(value) for value in result)
+    return values if all(math.isfinite(value) for value in values) else None
+
+
+def eligible(individual: search.Individual) -> bool:
+    return (
+        individual.feasible
+        and individual.dv < REFERENCE[0]
+        and individual.mission_time < REFERENCE[1]
+    )
+
+
+def evaluate(
+    problem: Any,
+    vector: Any,
+    lower: Sequence[float],
+    upper: Sequence[float],
+    stats: Dict[str, int],
+    feasible: List[search.Individual],
+) -> Optional[search.Individual]:
+    stats["candidate_count"] += 1
+    values = checked_vector(vector, lower, upper)
+    if values is None:
+        stats["failure_count"] += 1
+        stats["invalid_vector_count"] += 1
+        return None
+    stats["evaluation_count"] += 1
+    try:
+        raw = problem.fitness(values)
+    except Exception:
+        stats["failure_count"] += 1
+        return None
+    fitness = checked_fitness(raw)
+    if fitness is None:
+        stats["failure_count"] += 1
+        return None
+    individual = search.Individual(values, *fitness)
+    if eligible(individual):
+        feasible.append(individual)
+    return individual
+
+
+def pareto(candidates: Sequence[search.Individual]) -> List[search.Individual]:
+    """Deduplicate objective pairs and retain the two-objective minimization front."""
+    unique: Dict[Tuple[float, float], search.Individual] = {}
+    for candidate in candidates:
+        unique.setdefault(candidate.objectives, candidate)
+    front: List[search.Individual] = []
+    best_time = math.inf
+    for candidate in sorted(unique.values(), key=lambda item: item.objectives):
+        if candidate.mission_time < best_time:
+            front.append(candidate)
+            best_time = candidate.mission_time
+    return front
+
+
+def hypervolume(front: Sequence[search.Individual], pygmo: Any) -> float:
+    if not front:
+        return 0.0
+    if pygmo is not None:
+        return float(pygmo.hypervolume([item.objectives for item in front]).compute(REFERENCE))
+    # Exact two-dimensional union of rectangles up to the reference point.
+    area = 0.0
+    previous_time = REFERENCE[1]
+    for item in front:
+        area += (REFERENCE[0] - item.dv) * (previous_time - item.mission_time)
+        previous_time = item.mission_time
+    return area
+
+
+def run_once(
+    problem: Any,
+    lower: Sequence[float],
+    upper: Sequence[float],
+    seed: int,
+    population_size: int,
+    generations: int,
+) -> Tuple[List[search.Individual], Dict[str, int]]:
+    """Use the existing NSGA-II operators, retaining every eligible evaluation."""
+    rng = random.Random(seed)
+    stats = {
+        "candidate_count": 0,
+        "evaluation_count": 0,
+        "failure_count": 0,
+        "invalid_vector_count": 0,
+    }
+    feasible: List[search.Individual] = []
+    vectors = [problem.example()]
+    vectors.extend(
+        search.random_candidate(lower, upper, rng) for _ in range(population_size - 1)
+    )
+    population = [
+        item for vector in vectors
+        if (item := evaluate(problem, vector, lower, upper, stats, feasible)) is not None
+    ]
+    for _ in range(generations):
+        if len(population) < 2:
+            break
+        search.rank_and_crowding(population)
+        offspring: List[search.Individual] = []
+        attempts = 0
+        while len(offspring) < population_size and attempts < population_size * 20:
+            attempts += 1
+            first = search.tournament(population, rng)
+            second = search.tournament(population, rng)
+            child = search.crossover_and_mutate(first, second, lower, upper, rng)
+            item = evaluate(problem, child, lower, upper, stats, feasible)
+            if item is not None:
+                offspring.append(item)
+        if not offspring:
+            break
+        fronts = search.rank_and_crowding(population + offspring)
+        next_population: List[search.Individual] = []
+        for front in fronts:
+            if len(next_population) + len(front) <= population_size:
+                next_population.extend(front)
+            else:
+                front.sort(key=lambda item: item.crowding, reverse=True)
+                next_population.extend(front[: population_size - len(next_population)])
+                break
+        population = next_population
+    stats["feasible_solution_count"] = len(feasible)
+    return feasible, stats
+
+
+def spread(front: Sequence[search.Individual]) -> List[search.Individual]:
+    """Keep endpoints, then repeatedly add the farthest normalized objective point."""
+    if len(front) <= search.MAX_SUBMISSIONS:
+        return list(front)
+    chosen = {0, len(front) - 1}
+    while len(chosen) < search.MAX_SUBMISSIONS:
+        def distance(index: int) -> float:
+            point = front[index]
+            return min(
+                math.hypot(
+                    (point.dv - front[other].dv) / REFERENCE[0],
+                    (point.mission_time - front[other].mission_time) / REFERENCE[1],
+                )
+                for other in chosen
+            )
+        chosen.add(max((index for index in range(len(front)) if index not in chosen), key=distance))
+    return [front[index] for index in sorted(chosen)]
+
+
+def record(item: search.Individual) -> Dict[str, Any]:
+    return {"decisionVector": item.vector, "dv": item.dv, "mission_time": item.mission_time}
+
+
+def write_plot(front: Sequence[search.Individual], path: Path) -> None:
+    import matplotlib.pyplot as plt
+
+    plt.switch_backend("Agg")
+    figure, axis = plt.subplots()
+    if front:
+        axis.plot([item.dv for item in front], [item.mission_time for item in front], "o-", label="Pareto front")
+    axis.scatter(*REFERENCE, marker="x", color="red", s=80, label="Reference (2500, 4000)")
+    axis.set_xlabel("Delta V (m/s)")
+    axis.set_ylabel("Mission time (days)")
+    axis.set_title("TRAPPIST Tour combined Pareto front")
+    axis.grid(True, alpha=0.3)
+    axis.legend()
+    figure.tight_layout()
+    figure.savefig(str(path), dpi=150)
+    plt.close(figure)
+
+
+def verify_submission(
+    path: Path, problem: Any, lower: Sequence[float], upper: Sequence[float]
+) -> int:
+    with path.open(encoding="utf-8") as source:
+        payload = json.load(source)
+    if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
+        raise ValueError("Invalid submission wrapper")
+    entry = payload[0]
+    if set(entry) != {"decisionVector", "problem", "challenge"} or (
+        entry["problem"] != "trappist-tour"
+        or entry["challenge"] != "spoc-trappist-tour"
+    ):
+        raise ValueError("Invalid submission identifiers")
+    vectors = entry["decisionVector"]
+    if not isinstance(vectors, list) or len(vectors) > search.MAX_SUBMISSIONS:
+        raise ValueError("Invalid submission vector list")
+    for vector in vectors:
+        values = checked_vector(vector, lower, upper)
+        if values is None:
+            raise ValueError("Invalid decision vector in submission")
+        try:
+            fitness = checked_fitness(problem.fitness(values))
+        except Exception as error:
+            raise ValueError("Submission reevaluation failed") from error
+        if fitness is None or not eligible(search.Individual(values, *fitness)):
+            raise ValueError("Submission contains an infeasible or out-of-limit vector")
+    return len(vectors)
+
+
+def main() -> None:
+    args = arguments()
+    problem = search.udp_module.udp
+    lower, upper = problem.get_bounds()
+    if len(lower) != VECTOR_LENGTH or len(upper) != VECTOR_LENGTH:
+        raise ValueError("Evaluator bounds must have 27 continuous and 7 planet entries")
+    try:
+        import pygmo
+    except ImportError:
+        pygmo = None
+
+    name = args.output_name or datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    output_dir = ROOT / "results" / "experiments" / name
+    output_dir.mkdir(parents=True, exist_ok=False)
+    settings = {
+        "optimizer": "existing NSGA-II operators from scripts/run_nsga2.py",
+        "seeds": args.seed_list,
+        "population_size": args.population_size,
+        "generations": args.generations,
+        "reference_point": list(REFERENCE),
+    }
+    (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+    combined: List[search.Individual] = []
+    runs = []
+    for index, seed in enumerate(args.seed_list, 1):
+        feasible, stats = run_once(problem, lower, upper, seed, args.population_size, args.generations)
+        combined.extend(feasible)
+        run_front = pareto(feasible)
+        run_info = {
+            "seed": seed,
+            "settings": {"population_size": args.population_size, "generations": args.generations},
+            **stats,
+            "hypervolume": hypervolume(run_front, pygmo),
+        }
+        runs.append(run_info)
+        (output_dir / "run_{:03d}.json".format(index)).write_text(
+            json.dumps({"summary": run_info, "feasible_solutions": [record(item) for item in feasible]}, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        print("Run {} seed {}: {} evaluations, {} failures, {} feasible".format(
+            index, seed, stats["evaluation_count"], stats["failure_count"], len(feasible)
+        ))
+
+    front = pareto(combined)
+    with (output_dir / "combined_front.csv").open("w", newline="", encoding="utf-8") as destination:
+        writer = csv.writer(destination)
+        writer.writerow(["dv_m_per_s", "mission_time_days", "decision_vector_json"])
+        for item in front:
+            writer.writerow([item.dv, item.mission_time, json.dumps(item.vector, allow_nan=False)])
+    write_plot(front, output_dir / "pareto_front.png")
+
+    selected = spread(front)
+    submission_path = output_dir / "submission.json"
+    submission_path.write_text(
+        json.dumps([{
+            "decisionVector": [item.vector for item in selected],
+            "problem": "trappist-tour",
+            "challenge": "spoc-trappist-tour",
+        }], indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    verified = verify_submission(submission_path, problem, lower, upper)
+    summary = {
+        "settings": settings,
+        "runs": runs,
+        "hypervolume_method": "pygmo" if pygmo is not None else "exact 2D fallback",
+        "combined_feasible_solution_count": len(combined),
+        "combined_front_size": len(front),
+        "combined_hypervolume": hypervolume(front, pygmo),
+        "submission_count": verified,
+        "submission_selection": (
+            "All front points" if len(front) <= search.MAX_SUBMISSIONS else
+            "Both Delta V endpoints, then farthest points in objective space normalized by the reference point"
+        ),
+        "submission_verification_evaluations": verified,
+    }
+    (output_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
+    print("Saved {} front points and {} verified submission vectors in {}".format(
+        len(front), verified, output_dir
+    ))
+
+
+if __name__ == "__main__":
+    main()
