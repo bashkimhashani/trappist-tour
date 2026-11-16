@@ -56,3 +56,15 @@ The submission format is:
 Each inner array in a populated submission contains 34 numeric values. An empty array means that the experiment found no qualifying solution.
 
 The original `scripts/run_baseline.py` provides a smaller random-search comparison, and `scripts/run_nsga2.py` can still be run on its own.
+
+## Compare NSGA-II with random search
+
+Run the reproducible, budget-matched comparison with:
+
+```bat
+python scripts\compare_algorithms.py --seeds 0,1,2 --evaluation-budget 60 --population-size 12 --output-name three_seed_trial
+```
+
+The script uses the same evaluator, encoding, initial example, seeds, and number of evaluator calls for both algorithms. NSGA-II reuses the operators in `scripts/run_nsga2.py`; random search samples valid bounded vectors and planet permutations. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved fronts and metrics. The reference point for hypervolume is `[2500, 4000]`.
+
+Results are written to `results/algorithm_comparison/<name>/`: `settings.json` records the seeds and settings, `run_###_<algorithm>.json` contains per-run solutions, `combined_front.csv` and `combined_solutions.json` contain the combined output, `comparison_metrics.png` compares hypervolume and feasible counts, `combined_front.png` plots the combined front, and `report.md` gives the concise results and limitations. Higher hypervolume is better; feasible counts show how often each method found qualifying evaluations, not unique tours.
