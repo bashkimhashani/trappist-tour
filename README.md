@@ -57,14 +57,24 @@ Each inner array in a populated submission contains 34 numeric values. An empty 
 
 The original `scripts/run_baseline.py` provides a smaller random-search comparison, and `scripts/run_nsga2.py` can still be run on its own.
 
-## Compare NSGA-II with random search
+## Compare baseline NSGA-II with the hybrid optimizer
 
-Run the reproducible, budget-matched comparison with:
+The existing baseline remains available directly:
 
 ```bat
-python scripts\compare_algorithms.py --seeds 0,1,2 --evaluation-budget 60 --population-size 12 --output-name three_seed_trial
+python scripts\run_nsga2.py --seed 0 --population-size 12 --generations 5
 ```
 
-The script uses the same evaluator, encoding, initial example, seeds, and number of evaluator calls for both algorithms. NSGA-II reuses the operators in `scripts/run_nsga2.py`; random search samples valid bounded vectors and planet permutations. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved fronts and metrics. The reference point for hypervolume is `[2500, 4000]`.
+For a fair baseline/hybrid comparison, use the same total evaluator budget for both:
+
+```bat
+python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation-budget 60 --population-size 12 --local-search-frequency 2 --local-search-budget 8 --output-name three_seed_trial
+```
+
+Use `--algorithm nsga2` or `--algorithm hybrid` to run only one method. The comparison script also retains `--algorithm random_search` for the earlier random baseline. It uses the same evaluator, encoding, initial example, seeds, population size, and total evaluator calls for compared methods. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved archive and metrics. The reference point for hypervolume is `[2500, 4000]`.
+
+The hybrid applies sampled local search to up to three elite/nondominated candidates every `--local-search-frequency` generations. Route neighbors use swap, insertion, and reversal moves on the seven-planet sequence, so every route remains a permutation. Real neighbors perturb one or two selected values by a fraction of that variable’s allowed range and clip to bounds; 25% of sampled moves combine a route and real perturbation. At most `--local-search-budget` evaluator calls are spent per local-search interval, and those calls come from the same total `--evaluation-budget`, so local search increases exploitation rather than the comparison budget. NSGA-II uses feasible-over-infeasible constraint-domination, Pareto dominance among feasible candidates, constraint violation among infeasible candidates, and crowding distance to preserve front diversity. The hybrid archive keeps feasible nondominated points, removes duplicate vectors, and crowding-truncates oversized fronts.
+
+For population size `P`, a generation evaluates up to `P` offspring and ranks up to `2P` candidates, so the evolutionary work is quadratic in `P` per generation for the existing nondominated sort. Local search adds at most `L` evaluator calls per interval, where `L` is `--local-search-budget`; the hard total is still the configured evaluation budget. The practical cost is therefore dominated by the evaluator calls, with archive and crowding maintenance over the retained front.
 
 Results are written to `results/algorithm_comparison/<name>/`: `settings.json` records the seeds and settings, `run_###_<algorithm>.json` contains per-run solutions, `combined_front.csv` and `combined_solutions.json` contain the combined output, `comparison_metrics.png` compares hypervolume and feasible counts, `combined_front.png` plots the combined front, and `report.md` gives the concise results and limitations. Higher hypervolume is better; feasible counts show how often each method found qualifying evaluations, not unique tours.

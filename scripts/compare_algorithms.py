@@ -15,6 +15,7 @@ from statistics import mean
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import run_nsga2 as search
+import hybrid_nsga2 as hybrid
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,10 +30,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", help="comma-separated seeds; overrides --runs and --seed")
     parser.add_argument("--evaluation-budget", type=int, default=60)
     parser.add_argument("--population-size", type=int, default=12)
+    parser.add_argument(
+        "--algorithm",
+        choices=("nsga2", "hybrid", "both", "random_search"),
+        default="both",
+        help="algorithm to run; both compares baseline NSGA-II and hybrid",
+    )
+    parser.add_argument("--local-search-frequency", type=int, default=2)
+    parser.add_argument("--local-search-budget", type=int, default=8)
     parser.add_argument("--output-name", help="folder name below results/algorithm_comparison/")
     args = parser.parse_args()
-    if args.runs < 1 or args.evaluation_budget < 2 or args.population_size < 2:
-        parser.error("--runs must be positive, --evaluation-budget >= 2, and --population-size >= 2")
+    if (
+        args.runs < 1
+        or args.evaluation_budget < 2
+        or args.population_size < 2
+        or args.local_search_frequency < 1
+        or args.local_search_budget < 0
+    ):
+        parser.error("runs and population must be positive; evaluation budget >= 2; local-search frequency >= 1; local-search budget >= 0")
     if args.seeds is not None:
         try:
             args.seed_list = [int(part.strip()) for part in args.seeds.split(",")]
@@ -99,6 +114,12 @@ def random_run(problem: Any, lower: Sequence[float], upper: Sequence[float], see
         item = evaluate(problem, vector, lower, upper, stats)
         if item is not None and eligible(item):
             feasible.append(item)
+    return feasible, stats
+
+
+def baseline_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int) -> Tuple[List[search.Individual], Dict[str, int]]:
+    feasible, stats = nsga2_run(problem, lower, upper, seed, budget, population_size)
+    stats.setdefault("local_search_evaluations", 0)
     return feasible, stats
 
 
@@ -181,8 +202,8 @@ def write_plots(runs: Sequence[Dict[str, Any]], front: Sequence[search.Individua
     import matplotlib.pyplot as plt
 
     plt.switch_backend("Agg")
-    algorithms = ["random_search", "nsga2"]
-    colors = {"random_search": "tab:orange", "nsga2": "tab:blue"}
+    algorithms = sorted(set(row["algorithm"] for row in runs))
+    colors = {"random_search": "tab:orange", "nsga2": "tab:blue", "hybrid": "tab:green"}
     figure, axes = plt.subplots(1, 2, figsize=(10, 4))
     for axis, metric, title, ylabel in zip(axes, ["hypervolume", "feasible_evaluations"], ["Hypervolume", "Feasible solutions"], ["HV (reference [2500, 4000])", "count"]):
         for algorithm in algorithms:
@@ -210,14 +231,14 @@ def write_plots(runs: Sequence[Dict[str, Any]], front: Sequence[search.Individua
 
 
 def write_report(runs: Sequence[Dict[str, Any]], settings: Dict[str, Any], front: Sequence[search.Individual], output_dir: Path) -> None:
-    lines = ["# NSGA-II vs random-search benchmark", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Evaluations | Feasible evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|"]
+    lines = ["# NSGA-II algorithm comparison", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Evaluations | Feasible evaluations | Local-search evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|---:|"]
     for row in runs:
-        lines.append("| {algorithm} | {run} | {seed} | {evaluations} | {feasible_evaluations} | {hypervolume:.3f} |".format(**row))
+        lines.append("| {algorithm} | {run} | {seed} | {evaluations} | {feasible_evaluations} | {local_search_evaluations} | {hypervolume:.3f} |".format(**row))
     lines.extend(["", "| Algorithm | Mean hypervolume | Mean feasible evaluations |", "|---|---:|---:|"])
-    for algorithm in ("random_search", "nsga2"):
+    for algorithm in sorted(set(row["algorithm"] for row in runs)):
         rows = [row for row in runs if row["algorithm"] == algorithm]
         lines.append("| {} | {:.3f} | {:.2f} |".format(algorithm, mean(row["hypervolume"] for row in rows), mean(row["feasible_evaluations"] for row in rows)))
-    lines.extend(["", "Combined nondominated points: **{}**".format(len(front)), "", "## Limitations", "", "- Both methods share the evaluator, encoding, seeds, initial example, and evaluation budget; NSGA-II uses the existing operators from `scripts/run_nsga2.py`.", "- This is a small-budget, multi-objective comparison. It does not tune either algorithm, establish statistical significance, or account for evaluator wall-clock variance.", "- Feasibility is counted only when the permutation and star-distance constraints pass and both objectives are strictly below the reference limits.", ""])
+    lines.extend(["", "Combined nondominated points: **{}**".format(len(front)), "", "## Limitations", "", "- Baseline and hybrid share the evaluator, encoding, seeds, initial example, population size, and total evaluation budget.", "- Local search samples only its configured number of neighbors at configured intervals; it does not enumerate all swap, insertion, reversal, or real-parameter moves.", "- This is a configurable comparison, not a statistical significance test or hyperparameter study; recorded results should be used before making performance claims.", ""])
     (output_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -230,17 +251,21 @@ def main() -> None:
     name = args.output_name or datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     output_dir = ROOT / "results" / "algorithm_comparison" / name
     output_dir.mkdir(parents=True, exist_ok=False)
-    settings = {"algorithms": ["random_search", "nsga2"], "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
+    algorithms = ["nsga2", "hybrid"] if args.algorithm == "both" else [args.algorithm]
+    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
     (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
     runs = []
     all_solutions = []
     for run_index, seed in enumerate(args.seed_list, 1):
-        for algorithm, runner in (("random_search", random_run), ("nsga2", nsga2_run)):
+        for algorithm in algorithms:
             if algorithm == "random_search":
-                feasible, stats = runner(problem, lower, upper, seed, args.evaluation_budget)
+                feasible, stats = random_run(problem, lower, upper, seed, args.evaluation_budget)
+            elif algorithm == "nsga2":
+                feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size)
             else:
-                feasible, stats = runner(problem, lower, upper, seed, args.evaluation_budget, args.population_size)
+                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget)
+            stats.setdefault("local_search_evaluations", 0)
             front = nondominated(feasible)
             summary = {"algorithm": algorithm, "run": run_index, "seed": seed, **stats, "front_size": len(front), "hypervolume": hypervolume(front)}
             runs.append(summary)
