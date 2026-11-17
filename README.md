@@ -78,3 +78,16 @@ The hybrid applies sampled local search to up to three elite/nondominated candid
 For population size `P`, a generation evaluates up to `P` offspring and ranks up to `2P` candidates, so the evolutionary work is quadratic in `P` per generation for the existing nondominated sort. Local search adds at most `L` evaluator calls per interval, where `L` is `--local-search-budget`; the hard total is still the configured evaluation budget. The practical cost is therefore dominated by the evaluator calls, with archive and crowding maintenance over the retained front.
 
 Results are written to `results/algorithm_comparison/<name>/`: `settings.json` records the seeds and settings, `run_###_<algorithm>.json` contains per-run solutions, `combined_front.csv` and `combined_solutions.json` contain the combined output, `comparison_metrics.png` compares hypervolume and feasible counts, `combined_front.png` plots the combined front, and `report.md` gives the concise results and limitations. Higher hypervolume is better; feasible counts show how often each method found qualifying evaluations, not unique tours.
+
+### Fixed versus adaptive operator selection
+
+The fixed hybrid mode selects swap, insertion, and reversal at 0.125 each, real perturbation at 0.375, and combined moves at 0.25. Select `--local-search-mode adaptive` to use UCB1 with exploration coefficient 1.0 and 10% epsilon exploration. Each operator is tried once before UCB scores are used, and epsilon exploration continues to give every operator opportunities. A reward is earned for becoming feasible (`+0.75`), reducing infeasible constraint violation (`+0.25`), Pareto-dominating a feasible parent (`+0.75`), and adding a new eligible nondominated archive point (`+1.0`). The success count records whether total reward is positive. Infeasible candidates may earn only violation-improvement reward and never displace feasible archive members. This reward is an assumption for adaptive selection: it measures useful search progress, not ultimate mission quality or wall-clock efficiency.
+
+Adaptive runs save operator usage, success counts, reward sums, UCB scores, and selection history in each run JSON. They also create `operator_adaptation_run_###.png`, showing cumulative operator selections and observed mean rewards. These diagnostics should be considered alongside hypervolume and feasible counts; they do not by themselves establish that adaptive selection is better.
+
+Run both modes with matched settings:
+
+```bat
+python scripts\compare_algorithms.py --algorithm hybrid --local-search-mode fixed --seeds 0,1,2 --evaluation-budget 60 --population-size 12 --local-search-frequency 2 --local-search-budget 8 --output-name fixed_hybrid
+python scripts\compare_algorithms.py --algorithm hybrid --local-search-mode adaptive --seeds 0,1,2 --evaluation-budget 60 --population-size 12 --local-search-frequency 2 --local-search-budget 8 --output-name adaptive_hybrid
+```

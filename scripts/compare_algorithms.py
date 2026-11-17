@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--local-search-frequency", type=int, default=2)
     parser.add_argument("--local-search-budget", type=int, default=8)
+    parser.add_argument("--local-search-mode", choices=("fixed", "adaptive"), default="fixed")
     parser.add_argument("--output-name", help="folder name below results/algorithm_comparison/")
     args = parser.parse_args()
     if (
@@ -230,6 +231,43 @@ def write_plots(runs: Sequence[Dict[str, Any]], front: Sequence[search.Individua
     plt.close(figure)
 
 
+def write_operator_plot(history: Sequence[Dict[str, Any]], path: Path) -> None:
+    """Plot cumulative operator choices and reward estimates for one run."""
+    import matplotlib.pyplot as plt
+
+    plt.switch_backend("Agg")
+    operators = sorted({entry["operator"] for entry in history})
+    figure, axes = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
+    counts = {operator: 0 for operator in operators}
+    rewards = {operator: 0.0 for operator in operators}
+    usages = {operator: 0 for operator in operators}
+    x_values = []
+    count_series = {operator: [] for operator in operators}
+    reward_series = {operator: [] for operator in operators}
+    for entry in history:
+        operator = entry["operator"]
+        counts[operator] += 1
+        rewards[operator] += entry["reward"]
+        usages[operator] += 1
+        x_values.append(entry["evaluation"])
+        for name in operators:
+            count_series[name].append(counts[name])
+            reward_series[name].append(rewards[name] / usages[name] if usages[name] else 0.0)
+    for operator in operators:
+        axes[0].plot(x_values, count_series[operator], label=operator)
+        axes[1].plot(x_values, reward_series[operator], label=operator)
+    axes[0].set_ylabel("cumulative selections")
+    axes[1].set_ylabel("mean reward")
+    axes[1].set_xlabel("evaluator call")
+    axes[0].set_title("Local-search operator adaptation")
+    for axis in axes:
+        axis.grid(True, alpha=0.3)
+        axis.legend(ncol=3)
+    figure.tight_layout()
+    figure.savefig(str(path), dpi=150)
+    plt.close(figure)
+
+
 def write_report(runs: Sequence[Dict[str, Any]], settings: Dict[str, Any], front: Sequence[search.Individual], output_dir: Path) -> None:
     lines = ["# NSGA-II algorithm comparison", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Evaluations | Feasible evaluations | Local-search evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|---:|"]
     for row in runs:
@@ -252,7 +290,7 @@ def main() -> None:
     output_dir = ROOT / "results" / "algorithm_comparison" / name
     output_dir.mkdir(parents=True, exist_ok=False)
     algorithms = ["nsga2", "hybrid"] if args.algorithm == "both" else [args.algorithm]
-    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
+    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "local_search_mode": args.local_search_mode, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
     (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
     runs = []
@@ -264,12 +302,14 @@ def main() -> None:
             elif algorithm == "nsga2":
                 feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size)
             else:
-                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget)
+                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode)
             stats.setdefault("local_search_evaluations", 0)
             front = nondominated(feasible)
             summary = {"algorithm": algorithm, "run": run_index, "seed": seed, **stats, "front_size": len(front), "hypervolume": hypervolume(front)}
             runs.append(summary)
             all_solutions.extend(solution_record(item, algorithm, seed) for item in feasible)
+            if algorithm == "hybrid" and stats.get("operator_history"):
+                write_operator_plot(stats["operator_history"], output_dir / "operator_adaptation_run_{:03d}.png".format(run_index))
             (output_dir / "run_{:03d}_{}.json".format(run_index, algorithm)).write_text(json.dumps({"summary": summary, "feasible_solutions": [solution_record(item, algorithm, seed) for item in feasible]}, indent=2, allow_nan=False) + "\n", encoding="utf-8")
             print("{} run {} seed {}: {} evaluations, {} feasible, HV {:.3f}".format(algorithm, run_index, seed, stats["evaluations"], stats["feasible_evaluations"], summary["hypervolume"]))
 

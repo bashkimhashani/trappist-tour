@@ -12,6 +12,7 @@ import run_nsga2 as search
 
 REFERENCE = (2500.0, 4000.0)
 VECTOR_LENGTH = search.REAL_VARIABLES + search.PLANETS
+OPERATOR_NAMES = ("swap", "insertion", "reversal", "real_perturbation", "combined")
 
 
 def eligible(individual: search.Individual) -> bool:
@@ -63,11 +64,10 @@ def evaluate(
     return item
 
 
-def route_neighbor(vector: Sequence[float], rng: random.Random) -> List[float]:
-    """Apply one permutation-preserving swap, insertion, or reversal move."""
+def route_move(vector: Sequence[float], move: str, rng: random.Random) -> List[float]:
+    """Apply one named permutation-preserving route move."""
     child = list(vector)
     route = child[search.REAL_VARIABLES:]
-    move = rng.choice(("swap", "insertion", "reversal"))
     first, second = sorted(rng.sample(range(search.PLANETS), 2))
     if move == "swap":
         route[first], route[second] = route[second], route[first]
@@ -77,6 +77,11 @@ def route_neighbor(vector: Sequence[float], rng: random.Random) -> List[float]:
     else:
         route[first:second + 1] = reversed(route[first:second + 1])
     return child[:search.REAL_VARIABLES] + route
+
+
+def route_neighbor(vector: Sequence[float], rng: random.Random) -> List[float]:
+    """Apply a randomly selected swap, insertion, or reversal move."""
+    return route_move(vector, rng.choice(("swap", "insertion", "reversal")), rng)
 
 
 def real_neighbor(
@@ -100,12 +105,40 @@ def make_neighbor(
     upper: Sequence[float],
     rng: random.Random,
 ) -> List[float]:
-    """Sample a bounded mixed-vector move without enumerating all neighbors."""
-    if rng.random() < 0.25:
-        return real_neighbor(route_neighbor(vector, rng), lower, upper, rng)
-    if rng.random() < 0.5:
-        return route_neighbor(vector, rng)
-    return real_neighbor(vector, lower, upper, rng)
+    """Sample the fixed-probability hybrid operator without enumerating neighbors."""
+    return apply_operator(fixed_operator(rng), vector, lower, upper, rng)
+
+
+def fixed_operator(rng: random.Random) -> str:
+    """The preserved fixed mode: route moves .375, real .375, combined .25."""
+    value = rng.random()
+    if value < 0.125:
+        return "swap"
+    if value < 0.25:
+        return "insertion"
+    if value < 0.375:
+        return "reversal"
+    if value < 0.75:
+        return "real_perturbation"
+    return "combined"
+
+
+def apply_operator(
+    operator: str,
+    vector: Sequence[float],
+    lower: Sequence[float],
+    upper: Sequence[float],
+    rng: random.Random,
+) -> List[float]:
+    """Apply one of the five named mixed-vector operators."""
+    if operator in ("swap", "insertion", "reversal"):
+        return route_move(vector, operator, rng)
+    if operator == "real_perturbation":
+        return real_neighbor(vector, lower, upper, rng)
+    if operator == "combined":
+        route = rng.choice(("swap", "insertion", "reversal"))
+        return real_neighbor(route_move(vector, route, rng), lower, upper, rng)
+    raise ValueError("unknown operator: {}".format(operator))
 
 
 def archive_update(
@@ -143,6 +176,114 @@ def select_population(candidates: Sequence[search.Individual], population_size: 
     return selected
 
 
+def constraint_violation(item: search.Individual) -> float:
+    """Scalar violation used only to compare two infeasible candidates."""
+    return float(int(item.eq_constraint != 0)) + max(0.0, item.ineq_constraint)
+
+
+def improvement_reward(
+    candidate: Optional[search.Individual],
+    parent: search.Individual,
+    archive: Sequence[search.Individual],
+) -> Tuple[float, bool]:
+    """Return a bounded reward and whether the candidate improves the search.
+
+    Reward components are: 0.75 for becoming feasible, 0.25 for reducing
+    infeasible constraint violation, 0.75 for Pareto-dominating a feasible
+    parent, and 1.0 for adding a new nondominated point to the archive.
+    The boolean success is true when any component is earned.  A candidate
+    that is infeasible can therefore earn only the violation-reduction part;
+    it can never displace a feasible archive member because archive_update
+    stores eligible feasible points only.
+    """
+    if candidate is None:
+        return 0.0, False
+    reward = 0.0
+    if candidate.feasible and not parent.feasible:
+        reward += 0.75
+    elif not candidate.feasible and not parent.feasible:
+        if constraint_violation(candidate) < constraint_violation(parent):
+            reward += 0.25
+    elif candidate.feasible and parent.feasible and search.dominates(candidate, parent):
+        reward += 0.75
+
+    archive_keys = {tuple(item.vector) for item in archive}
+    useful = (
+        eligible(candidate)
+        and tuple(candidate.vector) not in archive_keys
+        and not any(search.dominates(other, candidate) for other in archive)
+    )
+    if useful:
+        reward += 1.0
+    return reward, reward > 0.0
+
+
+class UCBSelector:
+    """UCB1 selector with epsilon exploration for permanently-live operators."""
+
+    def __init__(self, names: Sequence[str], exploration: float = 1.0, epsilon: float = 0.10) -> None:
+        self.names = tuple(names)
+        self.exploration = exploration
+        self.epsilon = epsilon
+        self.counts = {name: 0 for name in self.names}
+        self.rewards = {name: 0.0 for name in self.names}
+
+    def scores(self) -> Dict[str, float]:
+        total = sum(self.counts.values())
+        if total == 0:
+            return {name: 0.0 for name in self.names}
+        scores = {}
+        for name in self.names:
+            if self.counts[name] == 0:
+                scores[name] = float("inf")
+            else:
+                mean_reward = self.rewards[name] / self.counts[name]
+                scores[name] = mean_reward + self.exploration * math.sqrt(
+                    math.log(total) / self.counts[name]
+                )
+        return scores
+
+    def select(self, rng: random.Random) -> Tuple[str, Dict[str, float]]:
+        untried = [name for name in self.names if self.counts[name] == 0]
+        if untried:
+            choice = untried[0]
+        elif rng.random() < self.epsilon:
+            choice = rng.choice(self.names)
+        else:
+            scores = self.scores()
+            best = max(scores.values())
+            choice = rng.choice([name for name, score in scores.items() if score == best])
+        return choice, self.scores()
+
+    def update(self, name: str, reward: float) -> None:
+        self.counts[name] += 1
+        self.rewards[name] += reward
+
+
+def record_operator_result(
+    stats: Dict[str, Any],
+    operator: str,
+    reward: float,
+    success: bool,
+    scores: Optional[Dict[str, float]] = None,
+) -> None:
+    safe_scores = {
+        name: (None if math.isinf(value) else value)
+        for name, value in (scores or {}).items()
+    }
+    stats["operator_usage"][operator] += 1
+    stats["operator_reward_sums"][operator] += reward
+    if success:
+        stats["operator_successes"][operator] += 1
+    stats["operator_history"].append({
+        "evaluation": stats["evaluations"],
+        "operator": operator,
+        "reward": reward,
+        "success": success,
+        "scores": safe_scores,
+    })
+
+
 def local_search(
     seeds: Sequence[search.Individual],
     problem: Any,
@@ -150,18 +291,55 @@ def local_search(
     upper: Sequence[float],
     rng: random.Random,
     budget: int,
-    stats: Dict[str, int],
+    stats: Dict[str, Any],
+    archive: Sequence[search.Individual],
 ) -> List[search.Individual]:
-    """Evaluate at most ``budget`` sampled neighbors around selected elites."""
+    """Fixed-probability search around selected elites."""
     evaluated: List[search.Individual] = []
+    current_archive = list(archive)
     for seed in seeds:
         if stats["evaluations"] >= budget + stats["_budget_start"]:
             break
         remaining = budget + stats["_budget_start"] - stats["evaluations"]
         for _ in range(remaining):
-            item = evaluate(problem, make_neighbor(seed.vector, lower, upper, rng), lower, upper, stats)
+            operator = fixed_operator(rng)
+            item = evaluate(problem, apply_operator(operator, seed.vector, lower, upper, rng), lower, upper, stats)
+            reward, success = improvement_reward(item, seed, current_archive)
+            record_operator_result(stats, operator, reward, success)
             if item is not None:
                 evaluated.append(item)
+                current_archive = archive_update(current_archive, [item])
+    return evaluated
+
+
+def adaptive_local_search(
+    seeds: Sequence[search.Individual],
+    problem: Any,
+    lower: Sequence[float],
+    upper: Sequence[float],
+    rng: random.Random,
+    budget: int,
+    stats: Dict[str, Any],
+    archive: Sequence[search.Individual],
+) -> List[search.Individual]:
+    """Use UCB1 plus epsilon exploration to sample local-search operators."""
+    selector = UCBSelector(OPERATOR_NAMES)
+    evaluated: List[search.Individual] = []
+    current_archive = list(archive)
+    for _ in range(budget):
+        operator, scores = selector.select(rng)
+        parent = rng.choice(seeds)
+        item = evaluate(problem, apply_operator(operator, parent.vector, lower, upper, rng), lower, upper, stats)
+        reward, success = improvement_reward(item, parent, current_archive)
+        selector.update(operator, reward)
+        record_operator_result(stats, operator, reward, success, scores)
+        if item is not None:
+            evaluated.append(item)
+            current_archive = archive_update(current_archive, [item])
+    stats["operator_selection_scores"] = {
+        name: (None if math.isinf(value) else value)
+        for name, value in selector.scores().items()
+    }
     return evaluated
 
 
@@ -174,10 +352,25 @@ def run(
     population_size: int,
     local_search_frequency: int,
     local_search_budget: int,
-) -> Tuple[List[search.Individual], Dict[str, int]]:
+    local_search_mode: str = "fixed",
+) -> Tuple[List[search.Individual], Dict[str, Any]]:
     """Run NSGA-II plus sampled local search with an exact evaluator budget."""
     rng = random.Random(seed)
-    stats = {"evaluations": 0, "failures": 0, "invalid_vectors": 0, "feasible_evaluations": 0, "local_search_evaluations": 0}
+    if local_search_mode not in ("fixed", "adaptive"):
+        raise ValueError("local_search_mode must be fixed or adaptive")
+    stats: Dict[str, Any] = {
+        "evaluations": 0,
+        "failures": 0,
+        "invalid_vectors": 0,
+        "feasible_evaluations": 0,
+        "local_search_evaluations": 0,
+        "local_search_mode": local_search_mode,
+        "operator_usage": {name: 0 for name in OPERATOR_NAMES},
+        "operator_successes": {name: 0 for name in OPERATOR_NAMES},
+        "operator_reward_sums": {name: 0.0 for name in OPERATOR_NAMES},
+        "operator_history": [],
+        "operator_selection_scores": {},
+    }
     population: List[search.Individual] = []
     archive: List[search.Individual] = []
     initial = [problem.example()]
@@ -214,7 +407,11 @@ def run(
         ):
             elites = search.rank_and_crowding(population)[0][:max(1, min(3, len(population)))]
             stats["_budget_start"] = stats["evaluations"]
-            local = local_search(elites, problem, lower, upper, rng, min(local_search_budget, evaluation_budget - stats["evaluations"]), stats)
+            local_budget = min(local_search_budget, evaluation_budget - stats["evaluations"])
+            if local_search_mode == "adaptive":
+                local = adaptive_local_search(elites, problem, lower, upper, rng, local_budget, stats, archive)
+            else:
+                local = local_search(elites, problem, lower, upper, rng, local_budget, stats, archive)
             stats["local_search_evaluations"] += stats["evaluations"] - stats["_budget_start"]
             population = select_population(population + local, population_size)
             archive = archive_update(archive, local)
@@ -227,5 +424,13 @@ def run(
         if item is not None:
             archive = archive_update(archive, [item])
     stats.pop("_budget_start", None)
+    if not stats["operator_selection_scores"]:
+        stats["operator_selection_scores"] = {
+            "swap": 0.125,
+            "insertion": 0.125,
+            "reversal": 0.125,
+            "real_perturbation": 0.375,
+            "combined": 0.25,
+        }
     stats["archive_size"] = len(archive)
     return archive, stats
