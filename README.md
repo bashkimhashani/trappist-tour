@@ -55,6 +55,17 @@ The submission format is:
 
 Each inner array in a populated submission contains 34 numeric values. An empty array means that the experiment found no qualifying solution.
 
+### Checkpoint and resume a single experiment
+
+Checkpointing applies to `run_experiments.py` and requires one seed. For example:
+
+```bat
+python scripts\run_experiments.py --seed 4 --population-size 12 --generations 100 --checkpoint results\tour-checkpoint.json --checkpoint-every-generations 5 --output-name initial_run
+python scripts\run_experiments.py --seed 4 --population-size 12 --generations 100 --resume results\tour-checkpoint.json --checkpoint-every-generations 5 --output-name resumed_run
+```
+
+Alternatively, replace `--checkpoint-every-generations 5` with `--checkpoint-every-evaluations 60`. Evaluation intervals are checked after a completed generation, including initial population evaluations, so a checkpoint may exceed the interval by up to a generation's evaluations. A resumed run writes to the same checkpoint when an interval is provided; `--checkpoint` can specify a different destination. Resume uses the last completed generation, so work after that point is repeated. `--generations` is the total target and may be increased; the seed and population size must match. The checkpoint validates the evaluator, optimizer implementation, bounds, reference point, and format version. Checkpoints contain the population, nondominated archive, eligible evaluation history, counts and random state. This runner has no adaptive operator statistics. Writes use a temporary file and atomic replacement. Checkpoints are separate from submission JSON and should be retained alongside the project version that created them.
+
 The original `scripts/run_baseline.py` provides a smaller random-search comparison, and `scripts/run_nsga2.py` can still be run on its own.
 
 ## Compare baseline NSGA-II with the hybrid optimizer

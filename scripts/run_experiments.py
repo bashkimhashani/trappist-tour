@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
+import os
 import random
+import tempfile
 from datetime import datetime
 from numbers import Real
 from pathlib import Path
@@ -29,6 +32,10 @@ def arguments() -> argparse.Namespace:
     )
     parser.add_argument("--population-size", type=int, default=12, help="NSGA-II population size")
     parser.add_argument("--generations", type=int, default=5, help="offspring generations")
+    parser.add_argument("--checkpoint", type=Path, help="checkpoint file to write")
+    parser.add_argument("--checkpoint-every-generations", type=int, help="save every N completed generations")
+    parser.add_argument("--checkpoint-every-evaluations", type=int, help="save after N additional evaluations, at a generation boundary")
+    parser.add_argument("--resume", type=Path, help="resume a single run from a checkpoint")
     parser.add_argument(
         "--output-name", type=str, help="folder name below results/experiments/"
     )
@@ -45,6 +52,15 @@ def arguments() -> argparse.Namespace:
         args.seed_list = seeds
     else:
         args.seed_list = list(range(args.seed, args.seed + args.runs))
+    intervals = (args.checkpoint_every_generations, args.checkpoint_every_evaluations)
+    if any(value is not None and value < 1 for value in intervals):
+        parser.error("checkpoint intervals must be positive")
+    if any(value is not None for value in intervals) and not (args.checkpoint or args.resume):
+        parser.error("checkpoint intervals require --checkpoint or --resume")
+    if args.checkpoint and not any(value is not None for value in intervals):
+        parser.error("--checkpoint requires a checkpoint interval")
+    if (args.checkpoint or args.resume) and len(args.seed_list) != 1:
+        parser.error("checkpointing and resuming require exactly one seed")
     if args.output_name and (
         args.output_name in (".", "..")
         or not all(char.isalnum() or char in "-_" for char in args.output_name)
@@ -156,6 +172,10 @@ def run_once(
     seed: int,
     population_size: int,
     generations: int,
+    checkpoint: Optional[Path] = None,
+    every_generations: Optional[int] = None,
+    every_evaluations: Optional[int] = None,
+    resume: Optional[Path] = None,
 ) -> Tuple[List[search.Individual], Dict[str, int]]:
     """Use the existing NSGA-II operators, retaining every eligible evaluation."""
     rng = random.Random(seed)
@@ -166,15 +186,32 @@ def run_once(
         "invalid_vector_count": 0,
     }
     feasible: List[search.Individual] = []
-    vectors = [problem.example()]
-    vectors.extend(
-        search.random_candidate(lower, upper, rng) for _ in range(population_size - 1)
-    )
-    population = [
-        item for vector in vectors
-        if (item := evaluate(problem, vector, lower, upper, stats, feasible)) is not None
-    ]
-    for _ in range(generations):
+    metadata = checkpoint_metadata(seed, population_size, lower, upper)
+    completed = 0
+    if resume is not None:
+        try:
+            with resume.open(encoding="utf-8") as source:
+                state = json.load(source)
+            if state["metadata"] != metadata:
+                raise ValueError("algorithm, seed, population size, or problem settings differ")
+            completed = state["generation"]
+            if not isinstance(completed, int) or completed < 0 or completed > generations:
+                raise ValueError("checkpoint generation exceeds requested generations or is invalid")
+            population = [restore_individual(item, lower, upper) for item in state["population"]]
+            feasible = [restore_individual(item, lower, upper) for item in state["feasible"]]
+            stats = state["stats"]
+            rng.setstate(tuple_tree(state["rng_state"]))
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
+            raise ValueError("Cannot resume checkpoint: {}".format(error)) from error
+    else:
+        vectors = [problem.example()]
+        vectors.extend(search.random_candidate(lower, upper, rng) for _ in range(population_size - 1))
+        population = [
+            item for vector in vectors
+            if (item := evaluate(problem, vector, lower, upper, stats, feasible)) is not None
+        ]
+    last_saved_evaluations = stats["evaluation_count"] if resume is not None else 0
+    for generation in range(completed + 1, generations + 1):
         if len(population) < 2:
             break
         search.rank_and_crowding(population)
@@ -200,8 +237,63 @@ def run_once(
                 next_population.extend(front[: population_size - len(next_population)])
                 break
         population = next_population
+        if checkpoint is not None and (
+            (every_generations is not None and generation % every_generations == 0)
+            or (every_evaluations is not None and stats["evaluation_count"] - last_saved_evaluations >= every_evaluations)
+        ):
+            save_checkpoint(checkpoint, metadata, generation, population, feasible, stats, rng)
+            last_saved_evaluations = stats["evaluation_count"]
     stats["feasible_solution_count"] = len(feasible)
     return feasible, stats
+
+
+def checkpoint_metadata(seed: int, population_size: int, lower: Sequence[float], upper: Sequence[float]) -> Dict[str, Any]:
+    def digest(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    return {
+        "format_version": 1, "algorithm": "run_experiments_nsga2", "seed": seed,
+        "population_size": population_size, "reference": list(REFERENCE),
+        "lower_bounds": list(lower), "upper_bounds": list(upper),
+        "evaluator_sha256": digest(ROOT / "src" / "trappist_tour" / "udp.py"),
+        "operators_sha256": digest(ROOT / "scripts" / "run_nsga2.py"),
+        "runner_sha256": digest(Path(__file__)),
+    }
+
+
+def individual_state(item: search.Individual) -> Dict[str, Any]:
+    return {"vector": item.vector, "fitness": [item.dv, item.mission_time, item.eq_constraint, item.ineq_constraint]}
+
+
+def restore_individual(data: Dict[str, Any], lower: Sequence[float], upper: Sequence[float]) -> search.Individual:
+    vector = checked_vector(data["vector"], lower, upper)
+    fitness = checked_fitness(data["fitness"])
+    if vector is None or fitness is None:
+        raise ValueError("invalid individual in checkpoint")
+    return search.Individual(vector, *fitness)
+
+
+def tuple_tree(value: Any) -> Any:
+    return tuple(tuple_tree(item) for item in value) if isinstance(value, list) else value
+
+
+def save_checkpoint(path: Path, metadata: Dict[str, Any], generation: int, population: List[search.Individual], feasible: List[search.Individual], stats: Dict[str, int], rng: random.Random) -> None:
+    state = {"metadata": metadata, "generation": generation, "population": [individual_state(item) for item in population],
+             "archive": [individual_state(item) for item in pareto(feasible)],
+             "feasible": [individual_state(item) for item in feasible], "stats": stats,
+             "rng_state": rng.getstate(), "adaptive_operator_statistics": None}
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=str(path.parent), delete=False) as destination:
+            temporary = destination.name
+            json.dump(state, destination, allow_nan=False)
+            destination.flush()
+            os.fsync(destination.fileno())
+        os.replace(temporary, str(path))
+    finally:
+        if temporary is not None and os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def spread(front: Sequence[search.Individual]) -> List[search.Individual]:
@@ -300,7 +392,14 @@ def main() -> None:
     combined: List[search.Individual] = []
     runs = []
     for index, seed in enumerate(args.seed_list, 1):
-        feasible, stats = run_once(problem, lower, upper, seed, args.population_size, args.generations)
+        try:
+            feasible, stats = run_once(
+                problem, lower, upper, seed, args.population_size, args.generations,
+                args.checkpoint or (args.resume if (args.checkpoint_every_generations or args.checkpoint_every_evaluations) else None),
+                args.checkpoint_every_generations, args.checkpoint_every_evaluations, args.resume,
+            )
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
         combined.extend(feasible)
         run_front = pareto(feasible)
         run_info = {
