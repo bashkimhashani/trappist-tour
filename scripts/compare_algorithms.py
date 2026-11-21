@@ -39,6 +39,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--local-search-frequency", type=int, default=2)
     parser.add_argument("--local-search-budget", type=int, default=8)
     parser.add_argument("--local-search-mode", choices=("fixed", "adaptive"), default="fixed")
+    parser.add_argument("--restarts", action="store_true", help="enable stagnation restarts for the hybrid")
+    parser.add_argument("--stagnation-limit", type=int, default=10)
+    parser.add_argument("--replacement-fraction", type=float, default=0.3)
+    parser.add_argument("--restart-elites", type=int, default=2)
     parser.add_argument("--output-name", help="folder name below results/algorithm_comparison/")
     args = parser.parse_args()
     if (
@@ -47,6 +51,9 @@ def parse_args() -> argparse.Namespace:
         or args.population_size < 2
         or args.local_search_frequency < 1
         or args.local_search_budget < 0
+        or args.stagnation_limit < 1
+        or not 0 < args.replacement_fraction <= 1
+        or (args.restarts and not 0 <= args.restart_elites < args.population_size)
     ):
         parser.error("runs and population must be positive; evaluation budget >= 2; local-search frequency >= 1; local-search budget >= 0")
     if args.seeds is not None:
@@ -290,7 +297,7 @@ def main() -> None:
     output_dir = ROOT / "results" / "algorithm_comparison" / name
     output_dir.mkdir(parents=True, exist_ok=False)
     algorithms = ["nsga2", "hybrid"] if args.algorithm == "both" else [args.algorithm]
-    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "local_search_mode": args.local_search_mode, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
+    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "local_search_mode": args.local_search_mode, "restarts": args.restarts, "stagnation_limit": args.stagnation_limit, "replacement_fraction": args.replacement_fraction, "restart_elites": args.restart_elites, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
     (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
     runs = []
@@ -302,7 +309,7 @@ def main() -> None:
             elif algorithm == "nsga2":
                 feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size)
             else:
-                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode)
+                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode, args.restarts, args.stagnation_limit, args.replacement_fraction, args.restart_elites)
             stats.setdefault("local_search_evaluations", 0)
             front = nondominated(feasible)
             summary = {"algorithm": algorithm, "run": run_index, "seed": seed, **stats, "front_size": len(front), "hypervolume": hypervolume(front)}

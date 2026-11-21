@@ -1,0 +1,90 @@
+{
+  "summary": {
+    "algorithm": "hybrid",
+    "run": 1,
+    "seed": 0,
+    "evaluations": 60,
+    "failures": 0,
+    "invalid_vectors": 0,
+    "feasible_evaluations": 2,
+    "local_search_evaluations": 0,
+    "local_search_mode": "fixed",
+    "operator_usage": {
+      "swap": 0,
+      "insertion": 0,
+      "reversal": 0,
+      "real_perturbation": 0,
+      "combined": 0
+    },
+    "operator_successes": {
+      "swap": 0,
+      "insertion": 0,
+      "reversal": 0,
+      "real_perturbation": 0,
+      "combined": 0
+    },
+    "operator_reward_sums": {
+      "swap": 0.0,
+      "insertion": 0.0,
+      "reversal": 0.0,
+      "real_perturbation": 0.0,
+      "combined": 0.0
+    },
+    "operator_history": [],
+    "operator_selection_scores": {
+      "swap": 0.125,
+      "insertion": 0.125,
+      "reversal": 0.125,
+      "real_perturbation": 0.375,
+      "combined": 0.25
+    },
+    "restarts": [],
+    "archive_size": 1,
+    "front_size": 1,
+    "hypervolume": 64154.99526446723
+  },
+  "feasible_solutions": [
+    {
+      "algorithm": "hybrid",
+      "seed": 0,
+      "decisionVector": [
+        0.829814333836995,
+        0.49439092971262544,
+        1501.6919241751443,
+        1.5873030906083387,
+        1.512021386175137,
+        0.23024558713584858,
+        255.87994897371408,
+        4.161192563429589,
+        8.278275659200725,
+        0.10265621329161562,
+        318.6140876998619,
+        4.546432641418882,
+        4.078585717496654,
+        0.33605586368271645,
+        374.6287841767241,
+        0.9461693914845313,
+        19.13985248269904,
+        0.4834964750829982,
+        343.8204904698013,
+        2.1935168149524964,
+        32.48727508444479,
+        0.40957309270588427,
+        325.1537638293067,
+        4.743610880353654,
+        49.95062395827792,
+        0.3668039400426466,
+        350.0377039343523,
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0
+      ],
+      "dv": 2378.992405579799,
+      "mission_time": 3469.8267032589047
+    }
+  ]
+}

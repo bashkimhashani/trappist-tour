@@ -181,6 +181,15 @@ def constraint_violation(item: search.Individual) -> float:
     return float(int(item.eq_constraint != 0)) + max(0.0, item.ineq_constraint)
 
 
+def archive_hypervolume(archive: Sequence[search.Individual]) -> float:
+    area, previous = 0.0, REFERENCE[1]
+    for item in sorted(archive, key=lambda point: point.objectives):
+        if item.mission_time < previous:
+            area += (REFERENCE[0] - item.dv) * (previous - item.mission_time)
+            previous = item.mission_time
+    return area
+
+
 def improvement_reward(
     candidate: Optional[search.Individual],
     parent: search.Individual,
@@ -353,11 +362,17 @@ def run(
     local_search_frequency: int,
     local_search_budget: int,
     local_search_mode: str = "fixed",
+    restarts: bool = False,
+    stagnation_limit: int = 10,
+    replacement_fraction: float = 0.3,
+    elite_count: int = 2,
 ) -> Tuple[List[search.Individual], Dict[str, Any]]:
     """Run NSGA-II plus sampled local search with an exact evaluator budget."""
     rng = random.Random(seed)
     if local_search_mode not in ("fixed", "adaptive"):
         raise ValueError("local_search_mode must be fixed or adaptive")
+    if restarts and (stagnation_limit < 1 or not 0 < replacement_fraction <= 1 or not 0 <= elite_count < population_size):
+        raise ValueError("invalid restart settings")
     stats: Dict[str, Any] = {
         "evaluations": 0,
         "failures": 0,
@@ -370,6 +385,7 @@ def run(
         "operator_reward_sums": {name: 0.0 for name in OPERATOR_NAMES},
         "operator_history": [],
         "operator_selection_scores": {},
+        "restarts": [],
     }
     population: List[search.Individual] = []
     archive: List[search.Individual] = []
@@ -382,6 +398,10 @@ def run(
             archive = archive_update(archive, [item])
 
     generation = 0
+    stagnant = 0
+    best_hv = archive_hypervolume(archive)
+    best_violation = min((constraint_violation(item) for item in population), default=math.inf)
+    ever_feasible = any(item.feasible for item in population)
     while stats["evaluations"] < evaluation_budget and len(population) >= 2:
         generation += 1
         search.rank_and_crowding(population)
@@ -400,6 +420,7 @@ def run(
         if offspring:
             population = select_population(population + offspring, population_size)
             archive = archive_update(archive, offspring)
+        observed = list(offspring)
         if (
             generation % local_search_frequency == 0
             and stats["evaluations"] < evaluation_budget
@@ -415,6 +436,39 @@ def run(
             stats["local_search_evaluations"] += stats["evaluations"] - stats["_budget_start"]
             population = select_population(population + local, population_size)
             archive = archive_update(archive, local)
+            observed.extend(local)
+        if restarts:
+            hv = archive_hypervolume(archive)
+            violation = min((constraint_violation(item) for item in observed), default=math.inf)
+            found_feasible = any(item.feasible for item in observed)
+            improved = hv > best_hv or (not ever_feasible and (found_feasible or violation < best_violation))
+            best_hv = max(best_hv, hv)
+            best_violation = min(best_violation, violation)
+            ever_feasible = ever_feasible or found_feasible
+            stagnant = 0 if improved else stagnant + 1
+            if stagnant >= stagnation_limit and stats["evaluations"] < evaluation_budget:
+                reason = "no archive hypervolume improvement" if ever_feasible else "no archive or feasibility improvement"
+                ranked = select_population(population, len(population))
+                count = min(max(1, int(math.ceil(len(population) * replacement_fraction))),
+                            max(0, len(population) - elite_count), evaluation_budget - stats["evaluations"])
+                replacements = []
+                for _ in range(count):
+                    item = evaluate(problem, search.random_candidate(lower, upper, rng), lower, upper, stats)
+                    if item is not None:
+                        replacements.append(item)
+                if count:
+                    # Failed evaluations leave their original population slots intact.
+                    population = ranked[:len(ranked) - len(replacements)] + replacements
+                    archive = archive_update(archive, replacements)
+                    best_hv = max(best_hv, archive_hypervolume(archive))
+                    best_violation = min(best_violation, min((constraint_violation(item) for item in replacements), default=math.inf))
+                    ever_feasible = ever_feasible or any(item.feasible for item in replacements)
+                    event = {"generation": generation, "evaluation": stats["evaluations"],
+                             "reason": reason,
+                             "attempted": count, "replaced": len(replacements)}
+                    stats["restarts"].append(event)
+                    print("Restart at generation {} (evaluation {}): {}".format(generation, stats["evaluations"], event["reason"]))
+                    stagnant = 0
         if not offspring and stats["evaluations"] < evaluation_budget:
             break
 

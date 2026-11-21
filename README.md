@@ -84,6 +84,19 @@ python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation
 
 Use `--algorithm nsga2` or `--algorithm hybrid` to run only one method. The comparison script also retains `--algorithm random_search` for the earlier random baseline. It uses the same evaluator, encoding, initial example, seeds, population size, and total evaluator calls for compared methods. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved archive and metrics. The reference point for hypervolume is `[2500, 4000]`.
 
+### Stagnation restarts
+
+The hybrid can optionally restart part of its population after `--stagnation-limit` generations without improved archive hypervolume. Until any constraint-feasible candidate has been found, a new best constraint violation also resets the counter. The archive is retained. At a restart, NSGA-II rank and crowding select the least promising members for replacement, while `--restart-elites` protects the best members. Replacement candidates use the existing bounded random generator and valid planet permutations. Their evaluations count against the same total budget; failed evaluations leave the corresponding population slots intact. Restart events and reasons are printed and recorded in each run JSON.
+
+Run matched seeds and budgets with restarts disabled and enabled:
+
+```bat
+python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --output-name no_restart
+python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --restarts --stagnation-limit 5 --replacement-fraction 0.3 --restart-elites 2 --output-name with_restart
+```
+
+The replacement fraction is in (0, 1], rounded up, and capped by the number of non-elite slots and remaining evaluations. Compare `feasible_evaluations` and hypervolume in the two reports; these experiments alone do not establish statistical significance.
+
 The hybrid applies sampled local search to up to three elite/nondominated candidates every `--local-search-frequency` generations. Route neighbors use swap, insertion, and reversal moves on the seven-planet sequence, so every route remains a permutation. Real neighbors perturb one or two selected values by a fraction of that variable’s allowed range and clip to bounds; 25% of sampled moves combine a route and real perturbation. At most `--local-search-budget` evaluator calls are spent per local-search interval, and those calls come from the same total `--evaluation-budget`, so local search increases exploitation rather than the comparison budget. NSGA-II uses feasible-over-infeasible constraint-domination, Pareto dominance among feasible candidates, constraint violation among infeasible candidates, and crowding distance to preserve front diversity. The hybrid archive keeps feasible nondominated points, removes duplicate vectors, and crowding-truncates oversized fronts.
 
 For population size `P`, a generation evaluates up to `P` offspring and ranks up to `2P` candidates, so the evolutionary work is quadratic in `P` per generation for the existing nondominated sort. Local search adds at most `L` evaluator calls per interval, where `L` is `--local-search-budget`; the hard total is still the configured evaluation budget. The practical cost is therefore dominated by the evaluator calls, with archive and crowding maintenance over the retained front.
