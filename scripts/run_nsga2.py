@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 import math
 import random
@@ -54,6 +55,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--population-size", type=int, default=12)
     parser.add_argument("--generations", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--initialization-mode", choices=("random", "route_diverse"), default="random")
     args = parser.parse_args()
     if args.population_size < 2:
         parser.error("--population-size must be at least 2")
@@ -75,6 +77,39 @@ def random_candidate(
     sequence = list(range(PLANETS))
     rng.shuffle(sequence)
     return real_part + [float(value) for value in sequence]
+
+
+def initial_candidates(
+    example: Sequence[float],
+    lower_bounds: Sequence[float],
+    upper_bounds: Sequence[float],
+    count: int,
+    rng: random.Random,
+    mode: str = "random",
+) -> List[List[float]]:
+    """Keep the example, then fill the population with bounded candidates."""
+    if mode not in ("random", "route_diverse"):
+        raise ValueError("initialization mode must be random or route_diverse")
+    if count < 1:
+        return []
+    candidates = [list(example)]
+    if mode == "random":
+        candidates.extend(random_candidate(lower_bounds, upper_bounds, rng) for _ in range(count - 1))
+        return candidates
+
+    example_route = tuple(int(value) for value in example[REAL_VARIABLES:])
+    routes = [route for route in itertools.permutations(range(PLANETS)) if route != example_route]
+    distinct = rng.sample(routes, min(count - 1, len(routes)))
+    # Once all 7! routes have been used, further slots reuse routes with new real values.
+    selected = distinct + [rng.choice(routes) for _ in range(count - 1 - len(distinct))]
+    for route in selected:
+        real_part = [rng.uniform(lower_bounds[i], upper_bounds[i]) for i in range(REAL_VARIABLES)]
+        candidates.append(real_part + [float(planet) for planet in route])
+    return candidates
+
+
+def distinct_route_count(population: Sequence[Individual]) -> int:
+    return len({tuple(item.vector[REAL_VARIABLES:]) for item in population})
 
 
 def order_crossover(
@@ -326,16 +361,14 @@ def main() -> None:
     problem = udp_module.udp
     lower_bounds, upper_bounds = problem.get_bounds()
 
-    initial_vectors = [problem.example()]
-    initial_vectors.extend(
-        random_candidate(lower_bounds, upper_bounds, rng)
-        for _ in range(args.population_size - 1)
-    )
+    initial_vectors = initial_candidates(problem.example(), lower_bounds, upper_bounds,
+                                         args.population_size, rng, args.initialization_mode)
     population = [
         individual
         for vector in initial_vectors
         if (individual := evaluate(problem, vector)) is not None
     ]
+    initial_distinct_routes = distinct_route_count(population)
     archive: List[Individual] = []
     progress = []
 
@@ -390,6 +423,7 @@ def main() -> None:
     save_progress(progress)
     save_plot(archive)
     print(f"Saved {len(archive)} archive vectors to results/nsga2_front.json")
+    print(f"Initialization: {args.initialization_mode}; distinct initial routes: {initial_distinct_routes}")
     print("Saved results/nsga2_progress.csv and results/nsga2_frontier.png")
 
 

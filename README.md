@@ -84,6 +84,19 @@ python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation
 
 Use `--algorithm nsga2` or `--algorithm hybrid` to run only one method. The comparison script also retains `--algorithm random_search` for the earlier random baseline. It uses the same evaluator, encoding, initial example, seeds, population size, and total evaluator calls for compared methods. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved archive and metrics. The reference point for hypervolume is `[2500, 4000]`.
 
+### Route-diverse initialization
+
+The default `--initialization-mode random` starts with `udp.example()` and fills the remaining slots with bounded random candidates, so planet orders may repeat. `--initialization-mode route_diverse` keeps the example and samples unused permutations of planet IDs 0–6 for the other slots. Each route gets a separately sampled set of 27 continuous values from `udp.get_bounds()`. The seed makes the initial vectors reproducible. If the initial population exceeds 7! = 5040, all routes appear once before routes are reused with new continuous values. A budget smaller than the population size limits how many initial candidates are evaluated. Evaluator failures can leave fewer distinct routes in the accepted initial population. Route diversity alone does not guarantee feasible trajectories or improved hypervolume.
+
+Compare either optimizer with matched seeds and evaluation budgets (use different output names):
+
+```bat
+python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --initialization-mode random --output-name init_random
+python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --initialization-mode route_diverse --output-name init_route_diverse
+```
+
+Use `--algorithm nsga2` in both commands for the baseline optimizer. Each run JSON and report records `initial_distinct_routes`; `feasible_evaluations` counts qualifying evaluator results, and hypervolume uses `[2500, 4000]`. Compare the per-seed results before drawing conclusions. The standalone `scripts/run_nsga2.py` also accepts `--initialization-mode` and prints its initial distinct-route count.
+
 ### Stagnation restarts
 
 The hybrid can optionally restart part of its population after `--stagnation-limit` generations without improved archive hypervolume. Until any constraint-feasible candidate has been found, a new best constraint violation also resets the counter. The archive is retained. At a restart, NSGA-II rank and crowding select the least promising members for replacement, while `--restart-elites` protects the best members. Replacement candidates use the existing bounded random generator and valid planet permutations. Their evaluations count against the same total budget; failed evaluations leave the corresponding population slots intact. Restart events and reasons are printed and recorded in each run JSON.

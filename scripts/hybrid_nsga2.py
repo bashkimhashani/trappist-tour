@@ -366,6 +366,7 @@ def run(
     stagnation_limit: int = 10,
     replacement_fraction: float = 0.3,
     elite_count: int = 2,
+    initialization_mode: str = "random",
 ) -> Tuple[List[search.Individual], Dict[str, Any]]:
     """Run NSGA-II plus sampled local search with an exact evaluator budget."""
     rng = random.Random(seed)
@@ -389,13 +390,15 @@ def run(
     }
     population: List[search.Individual] = []
     archive: List[search.Individual] = []
-    initial = [problem.example()]
-    initial.extend(search.random_candidate(lower, upper, rng) for _ in range(min(population_size, evaluation_budget) - 1))
+    initial = search.initial_candidates(problem.example(), lower, upper, min(population_size, evaluation_budget), rng, initialization_mode)
     for vector in initial:
         item = evaluate(problem, vector, lower, upper, stats)
         if item is not None:
             population.append(item)
             archive = archive_update(archive, [item])
+
+    stats["initialization_mode"] = initialization_mode
+    stats["initial_distinct_routes"] = search.distinct_route_count(population)
 
     generation = 0
     stagnant = 0

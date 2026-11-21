@@ -30,6 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", help="comma-separated seeds; overrides --runs and --seed")
     parser.add_argument("--evaluation-budget", type=int, default=60)
     parser.add_argument("--population-size", type=int, default=12)
+    parser.add_argument("--initialization-mode", choices=("random", "route_diverse"), default="random")
     parser.add_argument(
         "--algorithm",
         choices=("nsga2", "hybrid", "both", "random_search"),
@@ -70,6 +71,8 @@ def parse_args() -> argparse.Namespace:
         or not all(char.isalnum() or char in "-_" for char in args.output_name)
     ):
         parser.error("--output-name may contain only letters, numbers, - and _")
+    if args.algorithm == "random_search" and args.initialization_mode != "random":
+        parser.error("--initialization-mode applies to population optimizers, not random_search")
     return args
 
 
@@ -125,26 +128,28 @@ def random_run(problem: Any, lower: Sequence[float], upper: Sequence[float], see
     return feasible, stats
 
 
-def baseline_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int) -> Tuple[List[search.Individual], Dict[str, int]]:
-    feasible, stats = nsga2_run(problem, lower, upper, seed, budget, population_size)
+def baseline_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int, initialization_mode: str = "random") -> Tuple[List[search.Individual], Dict[str, Any]]:
+    feasible, stats = nsga2_run(problem, lower, upper, seed, budget, population_size, initialization_mode)
     stats.setdefault("local_search_evaluations", 0)
     return feasible, stats
 
 
-def nsga2_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int) -> Tuple[List[search.Individual], Dict[str, int]]:
+def nsga2_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int, initialization_mode: str = "random") -> Tuple[List[search.Individual], Dict[str, Any]]:
     """Run the existing NSGA-II operators until the exact budget is exhausted."""
     rng = random.Random(seed)
     stats = {"evaluations": 0, "failures": 0, "invalid_vectors": 0, "feasible_evaluations": 0}
     feasible = []
     population = []
-    initial = [problem.example()]
-    initial.extend(search.random_candidate(lower, upper, rng) for _ in range(min(population_size, budget) - 1))
+    initial = search.initial_candidates(problem.example(), lower, upper, min(population_size, budget), rng, initialization_mode)
     for vector in initial:
         item = evaluate(problem, vector, lower, upper, stats)
         if item is not None:
             if eligible(item):
                 feasible.append(item)
             population.append(item)
+
+    stats["initialization_mode"] = initialization_mode
+    stats["initial_distinct_routes"] = search.distinct_route_count(population)
 
     while stats["evaluations"] < budget and len(population) >= 2:
         search.rank_and_crowding(population)
@@ -276,14 +281,14 @@ def write_operator_plot(history: Sequence[Dict[str, Any]], path: Path) -> None:
 
 
 def write_report(runs: Sequence[Dict[str, Any]], settings: Dict[str, Any], front: Sequence[search.Individual], output_dir: Path) -> None:
-    lines = ["# NSGA-II algorithm comparison", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Evaluations | Feasible evaluations | Local-search evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|---:|"]
+    lines = ["# NSGA-II algorithm comparison", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Initial routes | Evaluations | Feasible evaluations | Local-search evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for row in runs:
-        lines.append("| {algorithm} | {run} | {seed} | {evaluations} | {feasible_evaluations} | {local_search_evaluations} | {hypervolume:.3f} |".format(**row))
+        lines.append("| {algorithm} | {run} | {seed} | {initial_distinct_routes} | {evaluations} | {feasible_evaluations} | {local_search_evaluations} | {hypervolume:.3f} |".format(**row))
     lines.extend(["", "| Algorithm | Mean hypervolume | Mean feasible evaluations |", "|---|---:|---:|"])
     for algorithm in sorted(set(row["algorithm"] for row in runs)):
         rows = [row for row in runs if row["algorithm"] == algorithm]
         lines.append("| {} | {:.3f} | {:.2f} |".format(algorithm, mean(row["hypervolume"] for row in rows), mean(row["feasible_evaluations"] for row in rows)))
-    lines.extend(["", "Combined nondominated points: **{}**".format(len(front)), "", "## Limitations", "", "- Baseline and hybrid share the evaluator, encoding, seeds, initial example, population size, and total evaluation budget.", "- Local search samples only its configured number of neighbors at configured intervals; it does not enumerate all swap, insertion, reversal, or real-parameter moves.", "- This is a configurable comparison, not a statistical significance test or hyperparameter study; recorded results should be used before making performance claims.", ""])
+    lines.extend(["", "Combined nondominated points: **{}**".format(len(front)), "", "## Limitations", "", "- Baseline and hybrid share the evaluator, encoding, seeds, initial example, population size, initialization mode, and total evaluation budget.", "- Route diversity is limited to 7! = 5040 unique planet orders and does not ensure constraint feasibility or better objectives.", "- Local search samples only its configured number of neighbors at configured intervals; it does not enumerate all swap, insertion, reversal, or real-parameter moves.", "- This is a configurable comparison, not a statistical significance test or hyperparameter study; recorded results should be used before making performance claims.", ""])
     (output_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -297,7 +302,7 @@ def main() -> None:
     output_dir = ROOT / "results" / "algorithm_comparison" / name
     output_dir.mkdir(parents=True, exist_ok=False)
     algorithms = ["nsga2", "hybrid"] if args.algorithm == "both" else [args.algorithm]
-    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "local_search_mode": args.local_search_mode, "restarts": args.restarts, "stagnation_limit": args.stagnation_limit, "replacement_fraction": args.replacement_fraction, "restart_elites": args.restart_elites, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
+    settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "initialization_mode": args.initialization_mode, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "local_search_mode": args.local_search_mode, "restarts": args.restarts, "stagnation_limit": args.stagnation_limit, "replacement_fraction": args.replacement_fraction, "restart_elites": args.restart_elites, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
     (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
     runs = []
@@ -307,10 +312,12 @@ def main() -> None:
             if algorithm == "random_search":
                 feasible, stats = random_run(problem, lower, upper, seed, args.evaluation_budget)
             elif algorithm == "nsga2":
-                feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size)
+                feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.initialization_mode)
             else:
-                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode, args.restarts, args.stagnation_limit, args.replacement_fraction, args.restart_elites)
+                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode, args.restarts, args.stagnation_limit, args.replacement_fraction, args.restart_elites, args.initialization_mode)
             stats.setdefault("local_search_evaluations", 0)
+            stats.setdefault("initial_distinct_routes", 0)
+            stats.setdefault("initialization_mode", "random")
             front = nondominated(feasible)
             summary = {"algorithm": algorithm, "run": run_index, "seed": seed, **stats, "front_size": len(front), "hypervolume": hypervolume(front)}
             runs.append(summary)
