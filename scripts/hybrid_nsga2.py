@@ -303,21 +303,38 @@ def local_search(
     stats: Dict[str, Any],
     archive: Sequence[search.Individual],
 ) -> List[search.Individual]:
-    """Fixed-probability search around selected elites."""
+    """Run fixed-probability iterated local search around the selected elites.
+
+    Each elite owns a small search chain.  A neighbor that earns a positive
+    improvement reward becomes the parent for the next visit to that chain.
+    This lets several modest real-valued changes accumulate, while cycling
+    across all selected elites prevents the whole interval budget from being
+    spent around only the first one.
+    """
     evaluated: List[search.Individual] = []
     current_archive = list(archive)
-    for seed in seeds:
-        if stats["evaluations"] >= budget + stats["_budget_start"]:
-            break
-        remaining = budget + stats["_budget_start"] - stats["evaluations"]
-        for _ in range(remaining):
-            operator = fixed_operator(rng)
-            item = evaluate(problem, apply_operator(operator, seed.vector, lower, upper, rng), lower, upper, stats)
-            reward, success = improvement_reward(item, seed, current_archive)
-            record_operator_result(stats, operator, reward, success)
-            if item is not None:
-                evaluated.append(item)
-                current_archive = archive_update(current_archive, [item])
+    if not seeds or budget <= 0:
+        return evaluated
+
+    parents = list(seeds)
+    for step in range(budget):
+        parent_index = step % len(parents)
+        parent = parents[parent_index]
+        operator = fixed_operator(rng)
+        item = evaluate(
+            problem,
+            apply_operator(operator, parent.vector, lower, upper, rng),
+            lower,
+            upper,
+            stats,
+        )
+        reward, success = improvement_reward(item, parent, current_archive)
+        record_operator_result(stats, operator, reward, success)
+        if item is not None:
+            evaluated.append(item)
+            current_archive = archive_update(current_archive, [item])
+            if reward > 0.0:
+                parents[parent_index] = item
     return evaluated
 
 
