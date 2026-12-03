@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple
 
+from fitness_cache import FitnessCache, add_cache_arguments
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PROJECT_ROOT / "src"
@@ -56,6 +58,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--generations", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--initialization-mode", choices=("random", "route_diverse"), default="random")
+    add_cache_arguments(parser)
     args = parser.parse_args()
     if args.population_size < 2:
         parser.error("--population-size must be at least 2")
@@ -359,6 +362,7 @@ def main() -> None:
     results_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
     problem = udp_module.udp
+    evaluator = FitnessCache(problem, enabled=args.fitness_cache, max_size=args.fitness_cache_size)
     lower_bounds, upper_bounds = problem.get_bounds()
 
     initial_vectors = initial_candidates(problem.example(), lower_bounds, upper_bounds,
@@ -366,7 +370,7 @@ def main() -> None:
     population = [
         individual
         for vector in initial_vectors
-        if (individual := evaluate(problem, vector)) is not None
+        if (individual := evaluate(evaluator, vector)) is not None
     ]
     initial_distinct_routes = distinct_route_count(population)
     archive: List[Individual] = []
@@ -400,7 +404,7 @@ def main() -> None:
             parent_a = tournament(population, rng)
             parent_b = tournament(population, rng)
             vector = crossover_and_mutate(parent_a, parent_b, lower_bounds, upper_bounds, rng)
-            child = evaluate(problem, vector)
+            child = evaluate(evaluator, vector)
             if child is not None:
                 offspring.append(child)
 
@@ -419,9 +423,14 @@ def main() -> None:
                 break
         population = next_population
 
+    cache_stats = evaluator.stats()
     save_archive(archive)
     save_progress(progress)
     save_plot(archive)
+    (results_dir / "nsga2_evaluation_stats.json").write_text(
+        json.dumps(cache_stats, indent=2) + "\n", encoding="utf-8"
+    )
+    print("Evaluation statistics: {}".format(json.dumps(cache_stats)))
     print(f"Saved {len(archive)} archive vectors to results/nsga2_front.json")
     print(f"Initialization: {args.initialization_mode}; distinct initial routes: {initial_distinct_routes}")
     print("Saved results/nsga2_progress.csv and results/nsga2_frontier.png")

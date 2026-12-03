@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import run_nsga2 as search
 import hybrid_nsga2 as hybrid
+from fitness_cache import FitnessCache, add_cache_arguments
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +46,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--replacement-fraction", type=float, default=0.3)
     parser.add_argument("--restart-elites", type=int, default=2)
     parser.add_argument("--output-name", help="folder name below results/algorithm_comparison/")
+    add_cache_arguments(parser)
     args = parser.parse_args()
     if (
         args.runs < 1
@@ -115,7 +117,8 @@ def eligible(item: search.Individual) -> bool:
     return item.feasible and item.dv < REFERENCE[0] and item.mission_time < REFERENCE[1]
 
 
-def random_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int) -> Tuple[List[search.Individual], Dict[str, int]]:
+def random_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, cache_enabled: bool = False, cache_size: int = 10000) -> Tuple[List[search.Individual], Dict[str, Any]]:
+    problem = FitnessCache(problem, enabled=cache_enabled, max_size=cache_size)
     rng = random.Random(seed)
     stats = {"evaluations": 0, "failures": 0, "invalid_vectors": 0, "feasible_evaluations": 0}
     feasible = []
@@ -125,18 +128,21 @@ def random_run(problem: Any, lower: Sequence[float], upper: Sequence[float], see
         item = evaluate(problem, vector, lower, upper, stats)
         if item is not None and eligible(item):
             feasible.append(item)
+    stats.update(problem.stats())
+    stats["requested_evaluations"] = stats["evaluations"]
     return feasible, stats
 
 
-def baseline_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int, initialization_mode: str = "random") -> Tuple[List[search.Individual], Dict[str, Any]]:
-    feasible, stats = nsga2_run(problem, lower, upper, seed, budget, population_size, initialization_mode)
+def baseline_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int, initialization_mode: str = "random", cache_enabled: bool = False, cache_size: int = 10000) -> Tuple[List[search.Individual], Dict[str, Any]]:
+    feasible, stats = nsga2_run(problem, lower, upper, seed, budget, population_size, initialization_mode, cache_enabled, cache_size)
     stats.setdefault("local_search_evaluations", 0)
     return feasible, stats
 
 
-def nsga2_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int, initialization_mode: str = "random") -> Tuple[List[search.Individual], Dict[str, Any]]:
+def nsga2_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed: int, budget: int, population_size: int, initialization_mode: str = "random", cache_enabled: bool = False, cache_size: int = 10000) -> Tuple[List[search.Individual], Dict[str, Any]]:
     """Run the existing NSGA-II operators until the exact budget is exhausted."""
     rng = random.Random(seed)
+    problem = FitnessCache(problem, enabled=cache_enabled, max_size=cache_size)
     stats = {"evaluations": 0, "failures": 0, "invalid_vectors": 0, "feasible_evaluations": 0}
     feasible = []
     population = []
@@ -181,6 +187,8 @@ def nsga2_run(problem: Any, lower: Sequence[float], upper: Sequence[float], seed
         item = evaluate(problem, search.random_candidate(lower, upper, rng), lower, upper, stats)
         if item is not None and eligible(item):
             feasible.append(item)
+    stats.update(problem.stats())
+    stats["requested_evaluations"] = stats["evaluations"]
     return feasible, stats
 
 
@@ -281,9 +289,9 @@ def write_operator_plot(history: Sequence[Dict[str, Any]], path: Path) -> None:
 
 
 def write_report(runs: Sequence[Dict[str, Any]], settings: Dict[str, Any], front: Sequence[search.Individual], output_dir: Path) -> None:
-    lines = ["# NSGA-II algorithm comparison", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Initial routes | Evaluations | Feasible evaluations | Local-search evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    lines = ["# NSGA-II algorithm comparison", "", "## Settings", "", "```json", json.dumps(settings, indent=2), "```", "", "## Results", "", "| Algorithm | Run | Seed | Initial routes | Requests | Evaluator calls | Cache hits | Evaluator failures | Elapsed (s) | Feasible evaluations | Local-search evaluations | Hypervolume |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for row in runs:
-        lines.append("| {algorithm} | {run} | {seed} | {initial_distinct_routes} | {evaluations} | {feasible_evaluations} | {local_search_evaluations} | {hypervolume:.3f} |".format(**row))
+        lines.append("| {algorithm} | {run} | {seed} | {initial_distinct_routes} | {requested_evaluations} | {evaluator_calls} | {cache_hits} | {evaluator_failures} | {elapsed_seconds:.3f} | {feasible_evaluations} | {local_search_evaluations} | {hypervolume:.3f} |".format(**row))
     lines.extend(["", "| Algorithm | Mean hypervolume | Mean feasible evaluations |", "|---|---:|---:|"])
     for algorithm in sorted(set(row["algorithm"] for row in runs)):
         rows = [row for row in runs if row["algorithm"] == algorithm]
@@ -303,6 +311,7 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=False)
     algorithms = ["nsga2", "hybrid"] if args.algorithm == "both" else [args.algorithm]
     settings = {"algorithms": algorithms, "seeds": args.seed_list, "evaluation_budget": args.evaluation_budget, "population_size": args.population_size, "initialization_mode": args.initialization_mode, "local_search_frequency": args.local_search_frequency, "local_search_budget": args.local_search_budget, "local_search_mode": args.local_search_mode, "restarts": args.restarts, "stagnation_limit": args.stagnation_limit, "replacement_fraction": args.replacement_fraction, "restart_elites": args.restart_elites, "reference_point": list(REFERENCE), "encoding": "27 continuous values followed by a permutation of planet IDs 0-6"}
+    settings.update({"fitness_cache": args.fitness_cache, "fitness_cache_size": args.fitness_cache_size})
     (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
     runs = []
@@ -310,11 +319,11 @@ def main() -> None:
     for run_index, seed in enumerate(args.seed_list, 1):
         for algorithm in algorithms:
             if algorithm == "random_search":
-                feasible, stats = random_run(problem, lower, upper, seed, args.evaluation_budget)
+                feasible, stats = random_run(problem, lower, upper, seed, args.evaluation_budget, args.fitness_cache, args.fitness_cache_size)
             elif algorithm == "nsga2":
-                feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.initialization_mode)
+                feasible, stats = baseline_run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.initialization_mode, args.fitness_cache, args.fitness_cache_size)
             else:
-                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode, args.restarts, args.stagnation_limit, args.replacement_fraction, args.restart_elites, args.initialization_mode)
+                feasible, stats = hybrid.run(problem, lower, upper, seed, args.evaluation_budget, args.population_size, args.local_search_frequency, args.local_search_budget, args.local_search_mode, args.restarts, args.stagnation_limit, args.replacement_fraction, args.restart_elites, args.initialization_mode, args.fitness_cache, args.fitness_cache_size)
             stats.setdefault("local_search_evaluations", 0)
             stats.setdefault("initial_distinct_routes", 0)
             stats.setdefault("initialization_mode", "random")
@@ -325,7 +334,7 @@ def main() -> None:
             if algorithm == "hybrid" and stats.get("operator_history"):
                 write_operator_plot(stats["operator_history"], output_dir / "operator_adaptation_run_{:03d}.png".format(run_index))
             (output_dir / "run_{:03d}_{}.json".format(run_index, algorithm)).write_text(json.dumps({"summary": summary, "feasible_solutions": [solution_record(item, algorithm, seed) for item in feasible]}, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-            print("{} run {} seed {}: {} evaluations, {} feasible, HV {:.3f}".format(algorithm, run_index, seed, stats["evaluations"], stats["feasible_evaluations"], summary["hypervolume"]))
+            print("{} run {} seed {}: {} requests, {} evaluator calls, {} hits, {} failures, {:.3f}s, {} feasible, HV {:.3f}".format(algorithm, run_index, seed, stats["requested_evaluations"], stats["evaluator_calls"], stats["cache_hits"], stats["evaluator_failures"], stats["elapsed_seconds"], stats["feasible_evaluations"], summary["hypervolume"]))
 
     combined = nondominated([search.Individual(item["decisionVector"], item["dv"], item["mission_time"], 0.0, 0.0) for item in all_solutions])
     with (output_dir / "combined_front.csv").open("w", newline="", encoding="utf-8") as destination:

@@ -8,6 +8,7 @@ from numbers import Real
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import run_nsga2 as search
+from fitness_cache import FitnessCache
 
 
 REFERENCE = (2500.0, 4000.0)
@@ -90,12 +91,22 @@ def real_neighbor(
     upper: Sequence[float],
     rng: random.Random,
 ) -> List[float]:
-    """Perturb one or two real values by a fraction of their allowed range."""
+    """Perturb one or two real values with mostly fine-grained steps.
+
+    Feasible trajectories occupy a narrow region of the continuous search
+    space.  Small steps preserve promising trajectories more often, while a
+    minority of larger steps keeps the neighborhood search able to escape a
+    local basin.
+    """
     child = list(vector)
-    count = 1 if rng.random() < 0.8 else 2
+    count = 1 if rng.random() < 0.85 else 2
     for index in rng.sample(range(search.REAL_VARIABLES), count):
         span = upper[index] - lower[index]
-        child[index] = min(upper[index], max(lower[index], child[index] + rng.uniform(-0.12, 0.12) * span))
+        step_fraction = 0.035 if rng.random() < 0.75 else 0.12
+        child[index] = min(
+            upper[index],
+            max(lower[index], child[index] + rng.uniform(-step_fraction, step_fraction) * span),
+        )
     return child
 
 
@@ -384,13 +395,16 @@ def run(
     replacement_fraction: float = 0.3,
     elite_count: int = 2,
     initialization_mode: str = "random",
+    cache_enabled: bool = False,
+    cache_size: int = 10000,
 ) -> Tuple[List[search.Individual], Dict[str, Any]]:
-    """Run NSGA-II plus sampled local search with an exact evaluator budget."""
+    """Run NSGA-II plus sampled local search with a candidate-request budget."""
     rng = random.Random(seed)
     if local_search_mode not in ("fixed", "adaptive"):
         raise ValueError("local_search_mode must be fixed or adaptive")
     if restarts and (stagnation_limit < 1 or not 0 < replacement_fraction <= 1 or not 0 <= elite_count < population_size):
         raise ValueError("invalid restart settings")
+    problem = FitnessCache(problem, enabled=cache_enabled, max_size=cache_size)
     stats: Dict[str, Any] = {
         "evaluations": 0,
         "failures": 0,
@@ -507,4 +521,6 @@ def run(
             "combined": 0.25,
         }
     stats["archive_size"] = len(archive)
+    stats.update(problem.stats())
+    stats["requested_evaluations"] = stats["evaluations"]
     return archive, stats

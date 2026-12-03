@@ -1,0 +1,1106 @@
+{
+  "summary": {
+    "algorithm": "hybrid",
+    "run": 1,
+    "seed": 0,
+    "evaluations": 600,
+    "failures": 0,
+    "invalid_vectors": 0,
+    "feasible_evaluations": 18,
+    "local_search_evaluations": 144,
+    "local_search_mode": "fixed",
+    "operator_usage": {
+      "swap": 22,
+      "insertion": 31,
+      "reversal": 19,
+      "real_perturbation": 43,
+      "combined": 29
+    },
+    "operator_successes": {
+      "swap": 1,
+      "insertion": 1,
+      "reversal": 3,
+      "real_perturbation": 13,
+      "combined": 1
+    },
+    "operator_reward_sums": {
+      "swap": 0.75,
+      "insertion": 0.75,
+      "reversal": 2.25,
+      "real_perturbation": 14.75,
+      "combined": 0.75
+    },
+    "operator_history": [
+      {
+        "evaluation": 37,
+        "operator": "real_perturbation",
+        "reward": 1.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 38,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 39,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 40,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 41,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 42,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 43,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 44,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 69,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 70,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 71,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 72,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 73,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 74,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 75,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 76,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 101,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 102,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 103,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 104,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 105,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 106,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 107,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 108,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 133,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 134,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 135,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 136,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 137,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 138,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 139,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 140,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 165,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 166,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 167,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 168,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 169,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 170,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 171,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 172,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 197,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 198,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 199,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 200,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 201,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 202,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 203,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 204,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 229,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 230,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 231,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 232,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 233,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 234,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 235,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 236,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 261,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 262,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 263,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 264,
+        "operator": "real_perturbation",
+        "reward": 1.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 265,
+        "operator": "swap",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 266,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 267,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 268,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 293,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 294,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 295,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 296,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 297,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 298,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 299,
+        "operator": "real_perturbation",
+        "reward": 1.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 300,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 325,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 326,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 327,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 328,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 329,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 330,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 331,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 332,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 357,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 358,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 359,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 360,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 361,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 362,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 363,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 364,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 389,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 390,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 391,
+        "operator": "reversal",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 392,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 393,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 394,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 395,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 396,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 421,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 422,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 423,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 424,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 425,
+        "operator": "combined",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 426,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 427,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 428,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 453,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 454,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 455,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 456,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 457,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 458,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 459,
+        "operator": "real_perturbation",
+        "reward": 1.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 460,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 485,
+        "operator": "insertion",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 486,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 487,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 488,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 489,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 490,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 491,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 492,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 517,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 518,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 519,
+        "operator": "reversal",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 520,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 521,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 522,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 523,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 524,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 549,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 550,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 551,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 552,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 553,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 554,
+        "operator": "real_perturbation",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 555,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 556,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 581,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 582,
+        "operator": "insertion",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 583,
+        "operator": "real_perturbation",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 584,
+        "operator": "real_perturbation",
+        "reward": 1.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 585,
+        "operator": "reversal",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 586,
+        "operator": "reversal",
+        "reward": 0.75,
+        "success": true,
+        "scores": {}
+      },
+      {
+        "evaluation": 587,
+        "operator": "combined",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      },
+      {
+        "evaluation": 588,
+        "operator": "swap",
+        "reward": 0.0,
+        "success": false,
+        "scores": {}
+      }
+    ],
+    "operator_selection_scores": {
+      "swap": 0.125,
+      "insertion": 0.125,
+      "reversal": 0.125,
+      "real_perturbation": 0.375,
+      "combined": 0.25
+    },
+    "restarts": [],
+    "initialization_mode": "random",
+    "initial_distinct_routes": 12,
+    "archive_size": 1,
+    "requested_evaluations": 600,
+    "evaluator_calls": 600,
+    "cache_hits": 0,
+    "evaluator_failures": 0,
+    "elapsed_seconds": 0.9730927999999999,
+    "front_size": 1,
+    "hypervolume": 104684.22045677406
+  },
+  "feasible_solutions": [
+    {
+      "algorithm": "hybrid",
+      "seed": 0,
+      "decisionVector": [
+        0.829814333836995,
+        0.49439092971262544,
+        1501.6919241751443,
+        1.5873030906083387,
+        1.512021386175137,
+        0.2612317201362494,
+        255.87994897371408,
+        4.161192563429589,
+        8.278275659200725,
+        0.10265621329161562,
+        318.6140876998619,
+        4.3682045534627365,
+        4.078585717496654,
+        0.33605586368271645,
+        374.6287841767241,
+        0.9461693914845313,
+        17.13297550950553,
+        0.4686466417107892,
+        343.8204904698013,
+        2.1935168149524964,
+        32.48727508444479,
+        0.40957309270588427,
+        325.1537638293067,
+        4.743610880353654,
+        49.95062395827792,
+        0.3668039400426466,
+        350.0377039343523,
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0
+      ],
+      "dv": 2302.5471650491377,
+      "mission_time": 3469.8267032589047
+    }
+  ]
+}

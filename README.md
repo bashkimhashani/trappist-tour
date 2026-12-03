@@ -33,7 +33,7 @@ Output is saved under `results/experiments/<timestamp>/` (or the `--output-name`
 | `pareto_front.png` | Combined front and the challenge reference point |
 | `submission.json` | Challenge-ready JSON with at most 100 decision vectors |
 
-Each candidate is checked against the evaluator's bounds and planet permutation, then evaluated using `udp.fitness(x)`. Only candidates with equality constraint zero, inequality constraint at most zero, delta V below 2500 m/s, and mission time below 4000 days are saved as feasible. `candidate_count` counts generated candidates; `evaluation_count` counts calls to `udp.fitness`; `failure_count` counts invalid vectors, evaluator exceptions, and malformed fitness results. The submission is loaded and reevaluated after writing. If a front has more than 100 points, the two delta V endpoints are kept and remaining points are chosen by farthest-point spacing in normalized objective space.
+Each candidate is checked against the evaluator's bounds and planet permutation, then submitted for fitness evaluation. Only candidates with equality constraint zero, inequality constraint at most zero, delta V below 2500 m/s, and mission time below 4000 days are saved as feasible. `candidate_count` counts generated candidates; `evaluation_count` counts valid fitness requests, including cache hits; `failure_count` counts invalid vectors, evaluator exceptions, and malformed fitness results. Actual evaluator calls are reported separately in `fitness_cache_segment`. The submission is loaded and reevaluated after writing. If a front has more than 100 points, the two delta V endpoints are kept and remaining points are chosen by farthest-point spacing in normalized objective space.
 
 To inspect the submission in Miniforge Prompt, replace `<timestamp>` with the folder printed by the script:
 
@@ -76,13 +76,37 @@ The existing baseline remains available directly:
 python scripts\run_nsga2.py --seed 0 --population-size 12 --generations 5
 ```
 
-For a fair baseline/hybrid comparison, use the same total evaluator budget for both:
+For a fair baseline/hybrid comparison, use the same total candidate evaluation budget for both:
 
 ```bat
 python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation-budget 60 --population-size 12 --local-search-frequency 2 --local-search-budget 8 --output-name three_seed_trial
 ```
 
-Use `--algorithm nsga2` or `--algorithm hybrid` to run only one method. The comparison script also retains `--algorithm random_search` for the earlier random baseline. It uses the same evaluator, encoding, initial example, seeds, population size, and total evaluator calls for compared methods. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved archive and metrics. The reference point for hypervolume is `[2500, 4000]`.
+Use `--algorithm nsga2` or `--algorithm hybrid` to run only one method. The comparison script also retains `--algorithm random_search` for the earlier random baseline. It uses the same evaluator, encoding, initial example, seeds, population size, and candidate evaluation budget for compared methods. Only solutions satisfying the permutation and star-distance constraints with Delta V below 2500 m/s and mission time below 4000 days contribute to the saved archive and metrics. The reference point for hypervolume is `[2500, 4000]`.
+
+### Exact fitness cache
+
+The comparison runner, standalone NSGA-II runner, and experiment runner can reuse fitness results for repeated decision vectors. Caching is disabled by default. Enable it with `--fitness-cache`, and set the maximum number of entries with `--fitness-cache-size` (default 10000). Use `--no-fitness-cache` to explicitly disable it. For example:
+
+```bat
+python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --fitness-cache --fitness-cache-size 10000 --output-name cache_on
+python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --no-fitness-cache --output-name cache_off
+```
+
+The key is the complete decision vector, with no rounding or merging of nearby values. Each entry stores both objectives and both constraint values. A hit makes the entry most recently used; when the cache is full, the least recently used entry is evicted. Evaluator exceptions and malformed results are not cached. Each algorithm and seed gets a fresh, in-memory cache. Resuming an experiment starts with an empty cache. The current runners are sequential; a cache is not shared between processes, so multiprocessing would require separate caches and statistics or explicit synchronization.
+
+`--evaluation-budget` continues to limit candidate evaluation requests, including cache hits and invalid candidates, rather than actual calls to `udp.fitness`. This keeps the amount of search work comparable with caching enabled and disabled. Inspect the console output and each `run_###_<algorithm>.json` or `report.md` under `results/algorithm_comparison/<name>/` for:
+
+- `evaluations`: candidate requests counted against the budget, including invalid vectors.
+- `requested_evaluations`: candidate requests, including cache hits and invalid vectors.
+- `evaluator_calls`: actual calls to `udp.fitness`.
+- `cache_hits`: valid requests answered from the cache.
+- `evaluator_failures`: evaluator exceptions or malformed fitness results.
+- `elapsed_seconds`: wall-clock time for the run.
+
+Compare candidate requests and evaluator calls alongside elapsed time when assessing a cached run. Cache effectiveness and runtime depend on the repeated vectors encountered in that run.
+
+The standalone NSGA-II runner prints the statistics and saves them in `results/nsga2_evaluation_stats.json`. The experiment runner prints them and stores them as `fitness_cache_segment` in each `run_###.json`. For these two runners, `requested_evaluations` counts requests reaching the evaluator wrapper; the experiment's `candidate_count` also includes vectors rejected before evaluation. When an experiment resumes, its checkpoint counters remain cumulative, while `fitness_cache_segment` and its elapsed time describe only the current segment. Submission verification is performed separately and is not included in these cache statistics.
 
 ### Route-diverse initialization
 
@@ -110,9 +134,9 @@ python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluati
 
 The replacement fraction is in (0, 1], rounded up, and capped by the number of non-elite slots and remaining evaluations. Compare `feasible_evaluations` and hypervolume in the two reports; these experiments alone do not establish statistical significance.
 
-The hybrid applies sampled, iterated local search to up to three elite/nondominated candidates every `--local-search-frequency` generations. Route neighbors use swap, insertion, and reversal moves on the seven-planet sequence, so every route remains a permutation. Real neighbors perturb one or two selected values by a fraction of that variable’s allowed range and clip to bounds; 25% of sampled moves combine a route and real perturbation. The `--local-search-budget` calls are cycled across the selected elites, and a neighbor with positive improvement reward becomes the next parent for that elite, allowing several small improvements to accumulate. These calls come from the same total `--evaluation-budget`, so local search increases exploitation rather than the comparison budget. NSGA-II uses feasible-over-infeasible constraint-domination, Pareto dominance among feasible candidates, constraint violation among infeasible candidates, and crowding distance to preserve front diversity. The hybrid archive keeps feasible nondominated points, removes duplicate vectors, and crowding-truncates oversized fronts.
+The hybrid applies sampled, iterated local search to up to three elite/nondominated candidates every `--local-search-frequency` generations. Route neighbors use swap, insertion, and reversal moves on the seven-planet sequence, so every route remains a permutation. Real neighbors perturb one or two selected values by a fraction of that variable’s allowed range and clip to bounds; 25% of sampled moves combine a route and real perturbation. The `--local-search-budget` requests are cycled across the selected elites, and a neighbor with positive improvement reward becomes the next parent for that elite, allowing several small improvements to accumulate. These requests come from the same total `--evaluation-budget`, so local search increases exploitation rather than the comparison budget. NSGA-II uses feasible-over-infeasible constraint-domination, Pareto dominance among feasible candidates, constraint violation among infeasible candidates, and crowding distance to preserve front diversity. The hybrid archive keeps feasible nondominated points, removes duplicate vectors, and crowding-truncates oversized fronts.
 
-For population size `P`, a generation evaluates up to `P` offspring and ranks up to `2P` candidates, so the evolutionary work is quadratic in `P` per generation for the existing nondominated sort. Local search adds at most `L` evaluator calls per interval, where `L` is `--local-search-budget`; the hard total is still the configured evaluation budget. The practical cost is therefore dominated by the evaluator calls, with archive and crowding maintenance over the retained front.
+For population size `P`, a generation evaluates up to `P` offspring and ranks up to `2P` candidates, so the evolutionary work is quadratic in `P` per generation for the existing nondominated sort. Local search adds at most `L` evaluation requests per interval, where `L` is `--local-search-budget`; the hard total is still the configured evaluation budget. Evaluator calls and archive and crowding maintenance contribute to the practical cost.
 
 Results are written to `results/algorithm_comparison/<name>/`: `settings.json` records the seeds and settings, `run_###_<algorithm>.json` contains per-run solutions, `combined_front.csv` and `combined_solutions.json` contain the combined output, `comparison_metrics.png` compares hypervolume and feasible counts, `combined_front.png` plots the combined front, and `report.md` gives the concise results and limitations. Higher hypervolume is better; feasible counts show how often each method found qualifying evaluations, not unique tours.
 

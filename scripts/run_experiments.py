@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import run_nsga2 as search
+from fitness_cache import FitnessCache, add_cache_arguments
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,7 @@ def arguments() -> argparse.Namespace:
     parser.add_argument("--checkpoint-every-generations", type=int, help="save every N completed generations")
     parser.add_argument("--checkpoint-every-evaluations", type=int, help="save after N additional evaluations, at a generation boundary")
     parser.add_argument("--resume", type=Path, help="resume a single run from a checkpoint")
+    add_cache_arguments(parser)
     parser.add_argument(
         "--output-name", type=str, help="folder name below results/experiments/"
     )
@@ -176,9 +178,11 @@ def run_once(
     every_generations: Optional[int] = None,
     every_evaluations: Optional[int] = None,
     resume: Optional[Path] = None,
+    fitness_problem: Optional[Any] = None,
 ) -> Tuple[List[search.Individual], Dict[str, int]]:
     """Use the existing NSGA-II operators, retaining every eligible evaluation."""
     rng = random.Random(seed)
+    evaluator = fitness_problem if fitness_problem is not None else problem
     stats = {
         "candidate_count": 0,
         "evaluation_count": 0,
@@ -208,7 +212,7 @@ def run_once(
         vectors.extend(search.random_candidate(lower, upper, rng) for _ in range(population_size - 1))
         population = [
             item for vector in vectors
-            if (item := evaluate(problem, vector, lower, upper, stats, feasible)) is not None
+            if (item := evaluate(evaluator, vector, lower, upper, stats, feasible)) is not None
         ]
     last_saved_evaluations = stats["evaluation_count"] if resume is not None else 0
     for generation in range(completed + 1, generations + 1):
@@ -222,7 +226,7 @@ def run_once(
             first = search.tournament(population, rng)
             second = search.tournament(population, rng)
             child = search.crossover_and_mutate(first, second, lower, upper, rng)
-            item = evaluate(problem, child, lower, upper, stats, feasible)
+            item = evaluate(evaluator, child, lower, upper, stats, feasible)
             if item is not None:
                 offspring.append(item)
         if not offspring:
@@ -385,6 +389,8 @@ def main() -> None:
         "seeds": args.seed_list,
         "population_size": args.population_size,
         "generations": args.generations,
+        "cache_enabled": args.fitness_cache,
+        "cache_size": args.fitness_cache_size,
         "reference_point": list(REFERENCE),
     }
     (output_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
@@ -392,20 +398,24 @@ def main() -> None:
     combined: List[search.Individual] = []
     runs = []
     for index, seed in enumerate(args.seed_list, 1):
+        evaluator = FitnessCache(problem, enabled=args.fitness_cache, max_size=args.fitness_cache_size)
         try:
             feasible, stats = run_once(
                 problem, lower, upper, seed, args.population_size, args.generations,
                 args.checkpoint or (args.resume if (args.checkpoint_every_generations or args.checkpoint_every_evaluations) else None),
                 args.checkpoint_every_generations, args.checkpoint_every_evaluations, args.resume,
+                fitness_problem=evaluator,
             )
         except ValueError as error:
             raise SystemExit(str(error)) from error
         combined.extend(feasible)
         run_front = pareto(feasible)
+        cache_stats = evaluator.stats()
         run_info = {
             "seed": seed,
             "settings": {"population_size": args.population_size, "generations": args.generations},
             **stats,
+            "fitness_cache_segment": cache_stats,
             "hypervolume": hypervolume(run_front, pygmo),
         }
         runs.append(run_info)
@@ -416,6 +426,7 @@ def main() -> None:
         print("Run {} seed {}: {} evaluations, {} failures, {} feasible".format(
             index, seed, stats["evaluation_count"], stats["failure_count"], len(feasible)
         ))
+        print("Evaluation statistics for this segment: {}".format(json.dumps(cache_stats)))
 
     front = pareto(combined)
     with (output_dir / "combined_front.csv").open("w", newline="", encoding="utf-8") as destination:

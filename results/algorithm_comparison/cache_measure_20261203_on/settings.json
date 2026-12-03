@@ -1,0 +1,28 @@
+{
+  "algorithms": [
+    "nsga2",
+    "hybrid"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "evaluation_budget": 600,
+  "population_size": 12,
+  "initialization_mode": "random",
+  "local_search_frequency": 2,
+  "local_search_budget": 8,
+  "local_search_mode": "fixed",
+  "restarts": false,
+  "stagnation_limit": 10,
+  "replacement_fraction": 0.3,
+  "restart_elites": 2,
+  "reference_point": [
+    2500.0,
+    4000.0
+  ],
+  "encoding": "27 continuous values followed by a permutation of planet IDs 0-6",
+  "fitness_cache": true,
+  "fitness_cache_size": 10000
+}
