@@ -58,6 +58,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--generations", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--initialization-mode", choices=("random", "route_diverse"), default="random")
+    parser.add_argument("--crossover-mode", choices=("standard", "route_aware"), default="standard")
+    parser.add_argument("--diversity-selection", choices=("crowding", "route_diverse"), default="crowding")
     add_cache_arguments(parser)
     args = parser.parse_args()
     if args.population_size < 2:
@@ -138,8 +140,13 @@ def crossover_and_mutate(
     lower_bounds: Sequence[float],
     upper_bounds: Sequence[float],
     rng: random.Random,
+    crossover_mode: str = "standard",
 ) -> List[float]:
     """Create one child using bounded real operators and permutation operators."""
+    if crossover_mode not in ("standard", "route_aware"):
+        raise ValueError("crossover_mode must be standard or route_aware")
+    if crossover_mode == "route_aware":
+        return route_aware_crossover_and_mutate(parent_a, parent_b, lower_bounds, upper_bounds, rng)
     child_real = []
     for index in range(REAL_VARIABLES):
         low = min(parent_a.vector[index], parent_b.vector[index])
@@ -166,6 +173,50 @@ def crossover_and_mutate(
             child_sequence[first],
         )
     return child_real + child_sequence
+
+
+def route_aware_real_values(
+    route: Sequence[float], parents: Sequence[Individual], lower: Sequence[float],
+    upper: Sequence[float], rng: random.Random,
+) -> List[float]:
+    """Inherit blocks for matching directed legs; initialize new legs uniformly."""
+    routes = [parent.vector[REAL_VARIABLES:] for parent in parents]
+    matching_initial = [parent for parent, sequence in zip(parents, routes) if sequence[0] == route[0]]
+    if matching_initial:
+        values = list(rng.choice(matching_initial).vector[:3])
+    else:
+        values = [rng.uniform(lower[i], upper[i]) for i in range(3)]
+
+    for leg in range(PLANETS - 1):
+        matches = []
+        for parent, sequence in zip(parents, routes):
+            for source_leg in range(PLANETS - 1):
+                if sequence[source_leg:source_leg + 2] == list(route[leg:leg + 2]):
+                    matches.append(parent.vector[3 + 4 * source_leg:3 + 4 * source_leg + 4])
+        start = 3 + 4 * leg
+        block = rng.choice(matches) if matches else [rng.uniform(lower[i], upper[i]) for i in range(start, start + 4)]
+        values.extend(min(upper[i], max(lower[i], value)) for i, value in enumerate(block, start))
+    return values
+
+
+def route_aware_crossover_and_mutate(
+    parent_a: Individual, parent_b: Individual, lower: Sequence[float],
+    upper: Sequence[float], rng: random.Random,
+) -> List[float]:
+    """Build the final route first, then map continuous values to its legs."""
+    if rng.random() < 0.9:
+        route = order_crossover(parent_a.vector[REAL_VARIABLES:], parent_b.vector[REAL_VARIABLES:], rng)
+    else:
+        route = list(parent_a.vector[REAL_VARIABLES:])
+    if rng.random() < 1.0 / PLANETS:
+        first, second = rng.sample(range(PLANETS), 2)
+        route[first], route[second] = route[second], route[first]
+    values = route_aware_real_values(route, (parent_a, parent_b), lower, upper, rng)
+    for index in range(REAL_VARIABLES):
+        if rng.random() < 1.0 / REAL_VARIABLES:
+            values[index] += rng.gauss(0.0, 0.10 * (upper[index] - lower[index]))
+        values[index] = min(upper[index], max(lower[index], values[index]))
+    return values + route
 
 
 def evaluate(problem: Any, vector: List[float]) -> Optional[Individual]:
@@ -280,6 +331,31 @@ def rank_and_crowding(population: List[Individual]) -> List[List[Individual]]:
     for front in fronts:
         assign_crowding_distance(front)
     return fronts
+
+
+def select_partial_front(
+    front: Sequence[Individual], count: int, selected: Sequence[Individual],
+    diversity_selection: str = "crowding",
+) -> List[Individual]:
+    """Fill a partial front by crowding, optionally preferring less represented routes."""
+    if diversity_selection not in ("crowding", "route_diverse"):
+        raise ValueError("diversity_selection must be crowding or route_diverse")
+    remaining = sorted(front, key=lambda individual: individual.crowding, reverse=True)
+    if diversity_selection == "crowding":
+        return remaining[:count]
+    route_counts = {}
+    for individual in selected:
+        route = tuple(individual.vector[REAL_VARIABLES:])
+        route_counts[route] = route_counts.get(route, 0) + 1
+    chosen = []
+    for _ in range(min(count, len(remaining))):
+        # Stable crowding order breaks ties among equally represented routes.
+        best = min(range(len(remaining)), key=lambda i: route_counts.get(tuple(remaining[i].vector[REAL_VARIABLES:]), 0))
+        item = remaining.pop(best)
+        chosen.append(item)
+        route = tuple(item.vector[REAL_VARIABLES:])
+        route_counts[route] = route_counts.get(route, 0) + 1
+    return chosen
 
 
 def tournament(population: List[Individual], rng: random.Random) -> Individual:
@@ -403,7 +479,8 @@ def main() -> None:
             attempts += 1
             parent_a = tournament(population, rng)
             parent_b = tournament(population, rng)
-            vector = crossover_and_mutate(parent_a, parent_b, lower_bounds, upper_bounds, rng)
+            vector = crossover_and_mutate(parent_a, parent_b, lower_bounds, upper_bounds, rng,
+                                          crossover_mode=args.crossover_mode)
             child = evaluate(evaluator, vector)
             if child is not None:
                 offspring.append(child)
@@ -418,8 +495,8 @@ def main() -> None:
             if len(next_population) + len(front) <= args.population_size:
                 next_population.extend(front)
             else:
-                front.sort(key=lambda individual: individual.crowding, reverse=True)
-                next_population.extend(front[: args.population_size - len(next_population)])
+                next_population.extend(select_partial_front(front, args.population_size - len(next_population),
+                                                            next_population, args.diversity_selection))
                 break
         population = next_population
 

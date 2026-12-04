@@ -1,0 +1,27 @@
+{
+  "optimizer": "existing NSGA-II operators from scripts/run_nsga2.py",
+  "seeds": [
+    0
+  ],
+  "population_size": 4,
+  "generations": 2,
+  "crossover_mode": "route_aware",
+  "diversity_selection": "route_diverse",
+  "reproducibility": {
+    "python": "3.8.20 | packaged by conda-forge | (default, Sep 30 2024, 17:44:03) [MSC v.1929 64 bit (AMD64)]",
+    "dependencies": {
+      "numpy": "1.24.4",
+      "matplotlib": "3.7.3",
+      "pygmo": null,
+      "pykep": null
+    },
+    "git_revision": "e577a51155afde9690ff145e34ac37b42c412fca",
+    "git_dirty": true
+  },
+  "cache_enabled": true,
+  "cache_size": 10000,
+  "reference_point": [
+    2500.0,
+    4000.0
+  ]
+}

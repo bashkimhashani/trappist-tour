@@ -23,6 +23,20 @@ class Problem:
 
 
 class CheckpointTests(unittest.TestCase):
+    def test_experimental_operators_resume_with_matching_settings(self):
+        lower, upper = [0] * 34, [1] * 27 + [6] * 7
+        options = {"crossover_mode": "route_aware", "diversity_selection": "route_diverse"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "checkpoint.json"
+            full, full_stats = experiment.run_once(Problem(), lower, upper, 7, 6, 4, **options)
+            experiment.run_once(Problem(), lower, upper, 7, 6, 2, path, every_generations=1, **options)
+            resumed, resumed_stats = experiment.run_once(Problem(), lower, upper, 7, 6, 4, resume=path, **options)
+            self.assertEqual([experiment.individual_state(x) for x in full],
+                             [experiment.individual_state(x) for x in resumed])
+            self.assertEqual(full_stats, resumed_stats)
+            with self.assertRaisesRegex(ValueError, "settings differ"):
+                experiment.run_once(Problem(), lower, upper, 7, 6, 4, resume=path)
+
     def test_resumed_run_matches_uninterrupted(self):
         lower, upper = [0] * 34, [1] * 27 + [6] * 7
         problem = Problem()

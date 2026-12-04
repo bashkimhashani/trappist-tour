@@ -1,0 +1,14 @@
+[
+  {
+    "seed": 0,
+    "hypervolume_difference": 19810.549353170907,
+    "constraint_feasible_difference": -4,
+    "scoring_eligible_difference": 1
+  },
+  {
+    "seed": 1,
+    "hypervolume_difference": 68236.94268173064,
+    "constraint_feasible_difference": -3,
+    "scoring_eligible_difference": -3
+  }
+]

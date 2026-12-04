@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import run_nsga2 as search
 from fitness_cache import FitnessCache, add_cache_arguments
+from run_metadata import reproducibility_metadata
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,8 @@ def arguments() -> argparse.Namespace:
     )
     parser.add_argument("--population-size", type=int, default=12, help="NSGA-II population size")
     parser.add_argument("--generations", type=int, default=5, help="offspring generations")
+    parser.add_argument("--crossover-mode", choices=("standard", "route_aware"), default="standard")
+    parser.add_argument("--diversity-selection", choices=("crowding", "route_diverse"), default="crowding")
     parser.add_argument("--checkpoint", type=Path, help="checkpoint file to write")
     parser.add_argument("--checkpoint-every-generations", type=int, help="save every N completed generations")
     parser.add_argument("--checkpoint-every-evaluations", type=int, help="save after N additional evaluations, at a generation boundary")
@@ -179,6 +182,8 @@ def run_once(
     every_evaluations: Optional[int] = None,
     resume: Optional[Path] = None,
     fitness_problem: Optional[Any] = None,
+    crossover_mode: str = "standard",
+    diversity_selection: str = "crowding",
 ) -> Tuple[List[search.Individual], Dict[str, int]]:
     """Use the existing NSGA-II operators, retaining every eligible evaluation."""
     rng = random.Random(seed)
@@ -190,7 +195,7 @@ def run_once(
         "invalid_vector_count": 0,
     }
     feasible: List[search.Individual] = []
-    metadata = checkpoint_metadata(seed, population_size, lower, upper)
+    metadata = checkpoint_metadata(seed, population_size, lower, upper, crossover_mode, diversity_selection)
     completed = 0
     if resume is not None:
         try:
@@ -225,7 +230,10 @@ def run_once(
             attempts += 1
             first = search.tournament(population, rng)
             second = search.tournament(population, rng)
-            child = search.crossover_and_mutate(first, second, lower, upper, rng)
+            if crossover_mode == "standard":
+                child = search.crossover_and_mutate(first, second, lower, upper, rng)
+            else:
+                child = search.crossover_and_mutate(first, second, lower, upper, rng, crossover_mode=crossover_mode)
             item = evaluate(evaluator, child, lower, upper, stats, feasible)
             if item is not None:
                 offspring.append(item)
@@ -237,8 +245,8 @@ def run_once(
             if len(next_population) + len(front) <= population_size:
                 next_population.extend(front)
             else:
-                front.sort(key=lambda item: item.crowding, reverse=True)
-                next_population.extend(front[: population_size - len(next_population)])
+                next_population.extend(search.select_partial_front(
+                    front, population_size - len(next_population), next_population, diversity_selection))
                 break
         population = next_population
         if checkpoint is not None and (
@@ -251,12 +259,14 @@ def run_once(
     return feasible, stats
 
 
-def checkpoint_metadata(seed: int, population_size: int, lower: Sequence[float], upper: Sequence[float]) -> Dict[str, Any]:
+def checkpoint_metadata(seed: int, population_size: int, lower: Sequence[float], upper: Sequence[float],
+                        crossover_mode: str = "standard", diversity_selection: str = "crowding") -> Dict[str, Any]:
     def digest(path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     return {
         "format_version": 1, "algorithm": "run_experiments_nsga2", "seed": seed,
         "population_size": population_size, "reference": list(REFERENCE),
+        "crossover_mode": crossover_mode, "diversity_selection": diversity_selection,
         "lower_bounds": list(lower), "upper_bounds": list(upper),
         "evaluator_sha256": digest(ROOT / "src" / "trappist_tour" / "udp.py"),
         "operators_sha256": digest(ROOT / "scripts" / "run_nsga2.py"),
@@ -389,6 +399,9 @@ def main() -> None:
         "seeds": args.seed_list,
         "population_size": args.population_size,
         "generations": args.generations,
+        "crossover_mode": args.crossover_mode,
+        "diversity_selection": args.diversity_selection,
+        "reproducibility": reproducibility_metadata(),
         "cache_enabled": args.fitness_cache,
         "cache_size": args.fitness_cache_size,
         "reference_point": list(REFERENCE),
@@ -404,7 +417,8 @@ def main() -> None:
                 problem, lower, upper, seed, args.population_size, args.generations,
                 args.checkpoint or (args.resume if (args.checkpoint_every_generations or args.checkpoint_every_evaluations) else None),
                 args.checkpoint_every_generations, args.checkpoint_every_evaluations, args.resume,
-                fitness_problem=evaluator,
+                fitness_problem=evaluator, crossover_mode=args.crossover_mode,
+                diversity_selection=args.diversity_selection,
             )
         except ValueError as error:
             raise SystemExit(str(error)) from error
