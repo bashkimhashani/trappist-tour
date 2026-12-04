@@ -50,74 +50,19 @@ environment.yml                Conda environment definition
 TRAPPIST_TOUR.md               Challenge description and submission format
 ```
 
-## Requirements and installation
+## Project workflow
 
-The supplied environment file targets Python 3.8 and installs `pykep`, `pygmo`, NumPy, and Matplotlib. With Miniforge Prompt:
+The repository is organized around the evaluator, optimizer scripts, and saved experiment artifacts. The main workflow is:
 
-```bat
-cd "C:\Users\W11\Desktop\Fakulltet\VITI 3\SEMESTRI 5\Dizajni dhe analiza e algoritmeve\trappist-tour"
-conda env create -f environment.yml
-conda activate trappist-tour
-```
+1. define or load a decision vector using the encoding in [`TRAPPIST_TOUR.md`](TRAPPIST_TOUR.md);
+2. evaluate it through [`src/trappist_tour/udp.py`](src/trappist_tour/udp.py);
+3. search with NSGA-II, hybrid NSGA-II, or the random-search baseline;
+4. retain feasible nondominated solutions and evaluate their hypervolume against `[2500, 4000]`;
+5. inspect the generated JSON, CSV, Markdown reports, and plots under `results/`.
 
-If the environment already exists, activate it with `conda activate trappist-tour`.
+The runner scripts support multi-run experiments, algorithm comparisons, exact fitness caching, route-diverse initialization, experimental operator variants, and checkpoint/resume. Their argument parsers are the authoritative reference for available options. No installation or machine-specific execution commands are included in this README.
 
-## How to run the optimizers
-
-### Standalone NSGA-II
-
-```bat
-python scripts\run_nsga2.py --seed 0 --population-size 12 --generations 5
-```
-
-The standalone runner writes its archive, progress data, plot, and evaluation statistics under `results/`, including `nsga2_front.json`, `nsga2_progress.csv`, `nsga2_frontier.png`, and `nsga2_evaluation_stats.json`.
-
-### Multi-run experiment and submission
-
-```bat
-python scripts\run_experiments.py --runs 3 --seed 0 --population-size 12 --generations 5
-```
-
-This uses seeds `0, 1, 2`. Use `--seeds 4,12,27` to select seeds explicitly and `--output-name my_trial` to choose the output folder. The runner saves results under `results/experiments/<timestamp-or-output-name>/`, including `settings.json`, per-run JSON files, `summary.json`, `combined_front.csv`, `pareto_front.png`, and `submission.json`.
-
-Inspect a generated submission with:
-
-```bat
-python -m json.tool results\experiments\<timestamp-or-output-name>\submission.json
-```
-
-The submission JSON contains `decisionVector`, `problem: "trappist-tour"`, and `challenge: "spoc-trappist-tour"`. The runner verifies the written submission again before recording its summary.
-
-### Compare algorithms
-
-Use the same evaluation budget and seeds for a direct baseline/hybrid comparison:
-
-```bat
-python scripts\compare_algorithms.py --algorithm both --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --local-search-frequency 2 --local-search-budget 8 --output-name three_seed_trial
-```
-
-Run only one method with `--algorithm nsga2`, `--algorithm hybrid`, or `--algorithm random_search`. Comparison outputs are saved under `results/algorithm_comparison/<name>/`, including `run_###_<algorithm>.json`, `combined_front.csv`, `combined_front.png`, `comparison_metrics.png`, and `report.md`. The report records requests, evaluator calls, feasible counts, hypervolume, and timing.
-
-Useful options include:
-
-```bat
-python scripts\compare_algorithms.py --help
-python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluation-budget 600 --population-size 12 --initialization-mode route_diverse --output-name init_route_diverse
-python scripts\compare_algorithms.py --algorithm hybrid --seeds 0,1,2 --evaluation-budget 600 --restarts --stagnation-limit 5 --replacement-fraction 0.3 --restart-elites 2 --output-name with_restart
-```
-
-Enable the exact per-run cache with `--fitness-cache`; disable it explicitly with `--no-fitness-cache`. Cache hits count against the candidate-request budget, while `evaluator_calls` reports calls that reached `udp.fitness`.
-
-### Checkpoint and resume
-
-Single-seed checkpointing is supported by the experiment runner and the hybrid comparison runner. For example:
-
-```bat
-python scripts\run_experiments.py --seed 4 --population-size 12 --generations 100 --checkpoint results\tour-checkpoint.json --checkpoint-every-generations 5 --output-name initial_run
-python scripts\run_experiments.py --seed 4 --population-size 12 --generations 100 --resume results\tour-checkpoint.json --checkpoint-every-generations 5 --output-name resumed_run
-```
-
-The checkpoint must be resumed with compatible search settings. See `--help` for the hybrid checkpoint arguments.
+For a submission, the expected JSON contains `decisionVector`, `problem: "trappist-tour"`, and `challenge: "spoc-trappist-tour"`. The repository’s experiment runner also verifies the saved submission before recording its summary.
 
 ## Results and evaluation
 
