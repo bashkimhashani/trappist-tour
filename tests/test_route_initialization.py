@@ -1,4 +1,4 @@
-"""Route-diverse initialization and comparison-run integration tests."""
+"""Population initialization and comparison-run integration tests."""
 import random
 import sys
 import types
@@ -12,6 +12,7 @@ sys.modules["trappist_tour"].udp = types.SimpleNamespace()
 
 import compare_algorithms as compare
 import hybrid_nsga2 as hybrid
+import run_experiments as experiments
 import run_nsga2 as search
 
 
@@ -53,6 +54,20 @@ class RouteInitializationTests(unittest.TestCase):
         actual = search.initial_candidates(EXAMPLE, LOWER, UPPER, 5, random.Random(3), "random")
         self.assertEqual(actual, expected)
 
+    def test_example_neighborhood_seeds_half_the_population(self):
+        vectors = search.initial_candidates(EXAMPLE, LOWER, UPPER, 40, random.Random(12), "example_neighborhood")
+        replay = search.initial_candidates(EXAMPLE, LOWER, UPPER, 40, random.Random(12), "example_neighborhood")
+        self.assertEqual(vectors, replay)
+        self.assertEqual(len(vectors), 40)
+        self.assertEqual(vectors[0], EXAMPLE)
+        self.assertTrue(all(compare.valid_vector(vector, LOWER, UPPER) for vector in vectors))
+        for neighbor in vectors[1:20]:
+            self.assertEqual(neighbor[27:], EXAMPLE[27:])
+            changes = [abs(a - b) for a, b in zip(neighbor[:27], EXAMPLE[:27]) if a != b]
+            self.assertIn(len(changes), (1, 2))
+            self.assertLessEqual(max(changes), 0.02)
+        self.assertGreater(len({tuple(vector[27:]) for vector in vectors[20:]}), 1)
+
     def test_both_optimizers_record_initial_routes_under_budget(self):
         for run in (
             lambda problem: compare.nsga2_run(problem, LOWER, UPPER, 4, 10, 6, "route_diverse"),
@@ -65,6 +80,16 @@ class RouteInitializationTests(unittest.TestCase):
             self.assertEqual(stats["initialization_mode"], "route_diverse")
             self.assertEqual(stats["initial_distinct_routes"], 6)
             self.assertEqual(len({tuple(vector[27:]) for vector in problem.vectors[:6]}), 6)
+
+    def test_scoring_priority_keeps_pareto_and_constraint_ranks_within_groups(self):
+        faster_outside = search.Individual(EXAMPLE, 2500, 1000, 0, -1)
+        better = search.Individual(EXAMPLE, 2000, 3500, 0, -1)
+        worse = search.Individual(EXAMPLE, 2200, 3600, 0, -1)
+        unsafe = search.Individual(EXAMPLE, 100, 500, 0, 1)
+        population = [faster_outside, better, worse, unsafe]
+        self.assertEqual(experiments.rank_population(population, False)[0], [faster_outside, better])
+        self.assertEqual(experiments.rank_population(population, True), [[better], [worse], [faster_outside], [unsafe]])
+        self.assertEqual([item.rank for item in population], [2, 0, 1, 3])
 
 
 if __name__ == "__main__":

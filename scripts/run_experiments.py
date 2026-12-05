@@ -13,6 +13,7 @@ import tempfile
 from datetime import datetime
 from numbers import Real
 from pathlib import Path
+from statistics import median
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import run_nsga2 as search
@@ -34,6 +35,12 @@ def arguments() -> argparse.Namespace:
     )
     parser.add_argument("--population-size", type=int, default=12, help="NSGA-II population size")
     parser.add_argument("--generations", type=int, default=5, help="offspring generations")
+    parser.add_argument(
+        "--initialization-mode", choices=search.INITIALIZATION_MODES, default="random",
+        help="initial population strategy (example_neighborhood samples trajectories close to the example)",
+    )
+    parser.add_argument("--prioritize-scoring", action="store_true",
+                        help="rank scoring-eligible trajectories ahead of other candidates")
     parser.add_argument("--crossover-mode", choices=("standard", "route_aware"), default="standard")
     parser.add_argument("--diversity-selection", choices=("crowding", "route_diverse"), default="crowding")
     parser.add_argument("--checkpoint", type=Path, help="checkpoint file to write")
@@ -112,6 +119,23 @@ def eligible(individual: search.Individual) -> bool:
     )
 
 
+def rank_population(population: List[search.Individual], prioritize_scoring: bool) -> List[List[search.Individual]]:
+    if not prioritize_scoring:
+        return search.rank_and_crowding(population)
+
+    scoring, other = [], []
+    for item in population:
+        (scoring if eligible(item) else other).append(item)
+    if not scoring or not other:
+        return search.rank_and_crowding(population)
+
+    scoring_fronts = search.rank_and_crowding(scoring)
+    other_fronts = search.rank_and_crowding(other)
+    for item in other:
+        item.rank += len(scoring_fronts)
+    return scoring_fronts + other_fronts
+
+
 def evaluate(
     problem: Any,
     vector: Any,
@@ -184,6 +208,8 @@ def run_once(
     fitness_problem: Optional[Any] = None,
     crossover_mode: str = "standard",
     diversity_selection: str = "crowding",
+    initialization_mode: str = "random",
+    prioritize_scoring: bool = False,
 ) -> Tuple[List[search.Individual], Dict[str, int]]:
     """Use the existing NSGA-II operators, retaining every eligible evaluation."""
     rng = random.Random(seed)
@@ -195,7 +221,9 @@ def run_once(
         "invalid_vector_count": 0,
     }
     feasible: List[search.Individual] = []
-    metadata = checkpoint_metadata(seed, population_size, lower, upper, crossover_mode, diversity_selection)
+    metadata = checkpoint_metadata(
+        seed, population_size, lower, upper, crossover_mode, diversity_selection, initialization_mode, prioritize_scoring,
+    )
     completed = 0
     if resume is not None:
         try:
@@ -213,8 +241,7 @@ def run_once(
         except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
             raise ValueError("Cannot resume checkpoint: {}".format(error)) from error
     else:
-        vectors = [problem.example()]
-        vectors.extend(search.random_candidate(lower, upper, rng) for _ in range(population_size - 1))
+        vectors = search.initial_candidates(problem.example(), lower, upper, population_size, rng, initialization_mode)
         population = [
             item for vector in vectors
             if (item := evaluate(evaluator, vector, lower, upper, stats, feasible)) is not None
@@ -223,7 +250,7 @@ def run_once(
     for generation in range(completed + 1, generations + 1):
         if len(population) < 2:
             break
-        search.rank_and_crowding(population)
+        rank_population(population, prioritize_scoring)
         offspring: List[search.Individual] = []
         attempts = 0
         while len(offspring) < population_size and attempts < population_size * 20:
@@ -239,7 +266,7 @@ def run_once(
                 offspring.append(item)
         if not offspring:
             break
-        fronts = search.rank_and_crowding(population + offspring)
+        fronts = rank_population(population + offspring, prioritize_scoring)
         next_population: List[search.Individual] = []
         for front in fronts:
             if len(next_population) + len(front) <= population_size:
@@ -260,13 +287,15 @@ def run_once(
 
 
 def checkpoint_metadata(seed: int, population_size: int, lower: Sequence[float], upper: Sequence[float],
-                        crossover_mode: str = "standard", diversity_selection: str = "crowding") -> Dict[str, Any]:
+                        crossover_mode: str = "standard", diversity_selection: str = "crowding",
+                        initialization_mode: str = "random", prioritize_scoring: bool = False) -> Dict[str, Any]:
     def digest(path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     return {
         "format_version": 1, "algorithm": "run_experiments_nsga2", "seed": seed,
         "population_size": population_size, "reference": list(REFERENCE),
         "crossover_mode": crossover_mode, "diversity_selection": diversity_selection,
+        "initialization_mode": initialization_mode, "prioritize_scoring": prioritize_scoring,
         "lower_bounds": list(lower), "upper_bounds": list(upper),
         "evaluator_sha256": digest(ROOT / "src" / "trappist_tour" / "udp.py"),
         "operators_sha256": digest(ROOT / "scripts" / "run_nsga2.py"),
@@ -399,6 +428,8 @@ def main() -> None:
         "seeds": args.seed_list,
         "population_size": args.population_size,
         "generations": args.generations,
+        "initialization_mode": args.initialization_mode,
+        "prioritize_scoring": args.prioritize_scoring,
         "crossover_mode": args.crossover_mode,
         "diversity_selection": args.diversity_selection,
         "reproducibility": reproducibility_metadata(),
@@ -418,7 +449,8 @@ def main() -> None:
                 args.checkpoint or (args.resume if (args.checkpoint_every_generations or args.checkpoint_every_evaluations) else None),
                 args.checkpoint_every_generations, args.checkpoint_every_evaluations, args.resume,
                 fitness_problem=evaluator, crossover_mode=args.crossover_mode,
-                diversity_selection=args.diversity_selection,
+                diversity_selection=args.diversity_selection, initialization_mode=args.initialization_mode,
+                prioritize_scoring=args.prioritize_scoring,
             )
         except ValueError as error:
             raise SystemExit(str(error)) from error
@@ -461,10 +493,12 @@ def main() -> None:
         encoding="utf-8",
     )
     verified = verify_submission(submission_path, problem, lower, upper)
+    median_hypervolume = median(run["hypervolume"] for run in runs)
     summary = {
         "settings": settings,
         "runs": runs,
         "hypervolume_method": "pygmo" if pygmo is not None else "exact 2D fallback",
+        "median_run_hypervolume": median_hypervolume,
         "combined_feasible_solution_count": len(combined),
         "combined_front_size": len(front),
         "combined_hypervolume": hypervolume(front, pygmo),
@@ -478,6 +512,7 @@ def main() -> None:
     (output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
+    print("Median hypervolume across runs {:.3f}".format(median_hypervolume))
     print("Saved {} front points and {} verified submission vectors in {}".format(
         len(front), verified, output_dir
     ))

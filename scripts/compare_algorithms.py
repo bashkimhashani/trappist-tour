@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", help="comma-separated seeds; overrides --runs and --seed")
     parser.add_argument("--evaluation-budget", type=int, default=60)
     parser.add_argument("--population-size", type=int, default=12)
-    parser.add_argument("--initialization-mode", choices=("random", "route_diverse"), default="random")
+    parser.add_argument("--initialization-mode", choices=search.INITIALIZATION_MODES, default="random")
     parser.add_argument("--crossover-mode", choices=("standard", "route_aware"), default="standard")
     parser.add_argument("--diversity-selection", choices=("crowding", "route_diverse"), default="crowding")
     parser.add_argument(

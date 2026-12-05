@@ -29,6 +29,7 @@ PLANETS = 7
 MAX_SUBMISSIONS = 100
 DV_REFERENCE = 2500.0
 TIME_REFERENCE = 4000.0
+INITIALIZATION_MODES = ("random", "route_diverse", "example_neighborhood")
 
 
 @dataclass
@@ -57,7 +58,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--population-size", type=int, default=12)
     parser.add_argument("--generations", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--initialization-mode", choices=("random", "route_diverse"), default="random")
+    parser.add_argument("--initialization-mode", choices=INITIALIZATION_MODES, default="random")
     parser.add_argument("--crossover-mode", choices=("standard", "route_aware"), default="standard")
     parser.add_argument("--diversity-selection", choices=("crowding", "route_diverse"), default="crowding")
     add_cache_arguments(parser)
@@ -93,13 +94,23 @@ def initial_candidates(
     mode: str = "random",
 ) -> List[List[float]]:
     """Keep the example, then fill the population with bounded candidates."""
-    if mode not in ("random", "route_diverse"):
-        raise ValueError("initialization mode must be random or route_diverse")
+    if mode not in INITIALIZATION_MODES:
+        raise ValueError("initialization mode must be one of " + ", ".join(INITIALIZATION_MODES))
     if count < 1:
         return []
     candidates = [list(example)]
-    if mode == "random":
-        candidates.extend(random_candidate(lower_bounds, upper_bounds, rng) for _ in range(count - 1))
+    if mode == "example_neighborhood":
+        # Use half the slots for the example and nearby trajectories on its route.
+        for _ in range(1, count // 2):
+            neighbor = list(example)
+            coordinate_count = 1 if rng.random() < 0.85 else 2
+            for index in rng.sample(range(REAL_VARIABLES), coordinate_count):
+                lower, upper = lower_bounds[index], upper_bounds[index]
+                step = rng.choice((0.001, 0.005, 0.02)) * (upper - lower)
+                neighbor[index] = min(upper, max(lower, neighbor[index] + rng.uniform(-step, step)))
+            candidates.append(neighbor)
+    if mode in ("random", "example_neighborhood"):
+        candidates.extend(random_candidate(lower_bounds, upper_bounds, rng) for _ in range(count - len(candidates)))
         return candidates
 
     example_route = tuple(int(value) for value in example[REAL_VARIABLES:])
