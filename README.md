@@ -38,8 +38,12 @@ These options are experimental. Comparisons should use matched seeds and evaluat
 
 The mission has one entry leg and six planet-to-planet legs, with Tᵢ denoting the duration of leg i.
 
-- **Mission time** is T = T₀ + T₁ + ⋯ + T₆.
-- **Total Δv** is |‖v<sub>entry</sub>‖₂ − 10,000| + ∑<sub>i=1…6</sub> ‖vᵢ⁺ − vᵢ⁻‖₂.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/equations/mission-objectives-dark.svg">
+    <img src="docs/equations/mission-objectives-light.svg" width="550" alt="Mission time is the sum of leg durations T0 through T6. Total delta-v is the absolute difference between the required entry speed and 10,000 m/s, plus the sum of the six maneuver velocity change magnitudes.">
+  </picture>
+</p>
 
 The first term in the Δv equation compares the required departure speed with the spacecraft's initial speed of 10,000 m/s. Each remaining term is the magnitude of the velocity change at a deep-space maneuver, with vᵢ⁻ and vᵢ⁺ denoting the velocities just before and after it. The evaluator uses zero-revolution Lambert transfers to reach each planet at its scheduled arrival time. [Evaluator implementation](src/trappist_tour/udp.py)
 
@@ -47,7 +51,12 @@ The first term in the Δv equation compares the required departure speed with th
 
 **Hypervolume.** For scoring-eligible nondominated points (dᵢ, tᵢ) sorted by increasing Δv, their mission times decrease. The score sums the non-overlapping strips between the front and the reference point (2500, 4000).
 
-HV = ∑<sub>i=1…n</sub> (2500 − dᵢ)(t<sub>i−1</sub> − tᵢ), where t₀ = 4000.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/equations/hypervolume-dark.svg">
+    <img src="docs/equations/hypervolume-light.svg" width="530" alt="Hypervolume is the sum, over each front point i, of (2,500 minus its delta-v) times (the previous mission time minus its mission time). The first previous mission time is 4,000 days.">
+  </picture>
+</p>
 
 The smoke run's single front point used about 2,378.992 m/s over 3,469.827 days. Its rectangle extends roughly 121 m/s and 530 days to the reference point, giving a hypervolume of about **64,155**. [Saved front](results/experiments/improved_submission_smoke_20261203/combined_front.csv)
 
@@ -144,3 +153,5 @@ The full values and settings are in [`results/experiments/improved_submission_sm
 - [TRAPPIST Tour challenge description](TRAPPIST_TOUR.md), including encoding, constraints, objectives, reference point, submission format, and dependencies.
 - [Challenge evaluator and trajectory utilities](src/trappist_tour/udp.py).
 - ESA SpOC / GECCO 2022 challenge context, as summarized in [`TRAPPIST_TOUR.md`](TRAPPIST_TOUR.md).
+- Howard D. Curtis, *Orbital Mechanics for Engineering Students*, Chapter 5 for Lambert's problem and Chapter 6 for impulsive maneuvers. [Elsevier textbook](https://shop.elsevier.com/books/orbital-mechanics-for-engineering-students/curtis/978-0-12-374778-5)
+- Kalyanmoy Deb, *Multi-Objective Optimization Using Evolutionary Algorithms*, for Pareto optimization and evolutionary search. [Wiley textbook](https://www.wiley.com/en-us/multi-objective-optimization-using-evolutionary-algorithms-p-9780470743614)
