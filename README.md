@@ -36,26 +36,18 @@ These options are experimental. Comparisons should use matched seeds and evaluat
 
 ## Mathematics of the tour and its score
 
-The mission has one entry leg and six planet-to-planet legs. If $T_i$ is the duration of leg $i$, the evaluator computes
+The mission has one entry leg and six planet-to-planet legs, with Tᵢ denoting the duration of leg i.
 
-$$
-T_{\mathrm{mission}} = \sum_{i=0}^{6} T_i,
-\qquad
-\Delta v_{\mathrm{total}}
-= \left|\lVert\mathbf{v}_{\mathrm{entry}}\rVert_2 - 10{,}000\right|
-+ \sum_{i=1}^{6}\lVert\mathbf{v}_i^{+} - \mathbf{v}_i^{-}\rVert_2.
-$$
+- **Mission time** is T = T₀ + T₁ + ⋯ + T₆.
+- **Total Δv** is |‖v<sub>entry</sub>‖₂ − 10,000| + ∑<sub>i=1…6</sub> ‖vᵢ⁺ − vᵢ⁻‖₂.
 
-The first term in the Δv equation compares the required departure speed with the spacecraft's initial speed of 10,000 m/s. Each remaining term is the magnitude of the velocity change at a deep-space maneuver, with $\mathbf{v}_i^{-}$ and $\mathbf{v}_i^{+}$ denoting the velocities just before and after it. The evaluator uses zero-revolution Lambert transfers to reach each planet at its scheduled arrival time. [Evaluator implementation](src/trappist_tour/udp.py)
+The first term in the Δv equation compares the required departure speed with the spacecraft's initial speed of 10,000 m/s. Each remaining term is the magnitude of the velocity change at a deep-space maneuver, with vᵢ⁻ and vᵢ⁺ denoting the velocities just before and after it. The evaluator uses zero-revolution Lambert transfers to reach each planet at its scheduled arrival time. [Evaluator implementation](src/trappist_tour/udp.py)
 
 **Pareto dominance.** For two feasible tours, one dominates the other when its Δv and mission time are both at most as large and at least one is strictly smaller. NSGA-II puts the nondominated tours in the first front, then ranks the remaining tours in successive fronts. Within a front, crowding distance favors isolated trade-offs by summing the gaps between neighboring objective values, normalized by each objective's range. The experiment runner's `--prioritize-scoring` option gives tours inside the scoring limits priority while preserving Pareto ranks within each group. [NSGA-II ranking](scripts/run_nsga2.py) · [Experiment runner](scripts/run_experiments.py)
 
-**Hypervolume.** For scoring-eligible nondominated points $(d_i,t_i)$ sorted by increasing Δv, their mission times decrease. The score sums the non-overlapping strips between the front and the reference point $(2500,4000)$.
+**Hypervolume.** For scoring-eligible nondominated points (dᵢ, tᵢ) sorted by increasing Δv, their mission times decrease. The score sums the non-overlapping strips between the front and the reference point (2500, 4000).
 
-$$
-\mathrm{HV} = \sum_{i=1}^{n} (2500-d_i)(t_{i-1}-t_i),
-\qquad t_0=4000.
-$$
+HV = ∑<sub>i=1…n</sub> (2500 − dᵢ)(t<sub>i−1</sub> − tᵢ), where t₀ = 4000.
 
 The smoke run's single front point used about 2,378.992 m/s over 3,469.827 days. Its rectangle extends roughly 121 m/s and 530 days to the reference point, giving a hypervolume of about **64,155**. [Saved front](results/experiments/improved_submission_smoke_20261203/combined_front.csv)
 
