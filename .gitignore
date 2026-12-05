@@ -1,0 +1,10 @@
+# Generated seed runs and algorithm comparisons
+/results/experiments/
+/results/algorithm_comparison/
+
+# Generated output from the standalone optimizers
+/results/baseline_front.json
+/results/nsga2_evaluation_stats.json
+/results/nsga2_front.json
+/results/nsga2_frontier.png
+/results/nsga2_progress.csv
